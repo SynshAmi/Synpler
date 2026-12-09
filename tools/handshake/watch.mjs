@@ -144,7 +144,7 @@ async function pollOnce(opts) {
     let lockPath = null;
     try {
       lockPath = acquirePrLock(LOCK_DIR, pr.number, pr.headRefOid);
-      const { result: execResult } = withIsolatedPrWorktree(
+      const { result: execResult, preserved, preservedPath } = withIsolatedPrWorktree(
         {
           repoDir,
           worktreeBaseDir: WORKTREE_BASE_DIR,
@@ -162,12 +162,17 @@ async function pollOnce(opts) {
       );
 
       const outcome = recordExecutionOutcome(entry, pr.headRefOid, execResult);
+      outcome.entry.preservedWorktreePath = preserved ? preservedPath : null;
       state.prs[prKey] = outcome.entry;
       saveState(state);
 
       if (!outcome.succeeded) {
         console.error(
           `[handshake] PR #${pr.number} Antigravity run did not succeed (${outcome.entry.lastError}); round count unchanged to allow retry.`,
+        );
+      } else if (preserved) {
+        console.warn(
+          `[handshake] PR #${pr.number} finished with preserved worktree at ${preservedPath}.`,
         );
       }
     } finally {

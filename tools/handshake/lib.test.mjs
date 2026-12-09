@@ -317,7 +317,7 @@ test('Real Git regression: same-branch isolated worktree commits & pushes withou
     const wipPath = path.join(userRepo, 'user-wip.txt');
     fs.writeFileSync(wipPath, 'keep-my-wip\n');
 
-    const { result } = withIsolatedPrWorktree(
+    const { result, preserved, preservedPath } = withIsolatedPrWorktree(
       {
         repoDir: userRepo,
         worktreeBaseDir,
@@ -342,6 +342,9 @@ test('Real Git regression: same-branch isolated worktree commits & pushes withou
         return gitExec(wtPath, ['rev-parse', 'HEAD']).trim();
       },
     );
+
+    assert.equal(preserved, false);
+    assert.equal(preservedPath, null);
 
     // 1. User's checked-out branch name AND exact HEAD SHA AND local branch ref did NOT move!
     const afterUser = getGitStateSnapshot(userRepo);
@@ -419,6 +422,130 @@ test('Real Git regression: preserves dirty worktree changes on error and cleans 
     );
     assert.equal(fs.existsSync(path.join(worktreeBaseDir, 'pr-9')), false);
     assert.equal(gitExec(userRepo, ['rev-parse', 'HEAD']).trim(), origLocalSha);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('Real Git regression: cleans up partial dependency links and worktree on linking failure so retries work cleanly', () => {
+  const { root, userRepo, origLocalSha } = setupRealGitFixture();
+  const worktreeBaseDir = path.join(userRepo, '.work', 'worktrees');
+
+  try {
+    // Create two shared dependency directories in userRepo
+    const nmRoot = path.join(userRepo, 'node_modules');
+    const nmSub = path.join(userRepo, 'apps', 'studio', 'node_modules');
+    fs.mkdirSync(nmRoot, { recursive: true });
+    fs.mkdirSync(nmSub, { recursive: true });
+    fs.writeFileSync(path.join(nmRoot, 'sentinel.txt'), 'real-nm\n');
+    fs.writeFileSync(path.join(nmSub, 'sentinel2.txt'), 'real-sub\n');
+
+    let linkCalls = 0;
+    assert.throws(
+      () =>
+        withIsolatedPrWorktree(
+          {
+            repoDir: userRepo,
+            worktreeBaseDir,
+            prNumber: 10,
+            targetBranch: 'feat/pr-same-branch',
+            sharedDirs: ['node_modules', path.join('apps', 'studio', 'node_modules')],
+            linkFn: (src, dst, type) => {
+              linkCalls++;
+              if (linkCalls === 1) {
+                fs.symlinkSync(src, dst, type);
+              } else {
+                throw new Error('simulated junction failure on second dependency');
+              }
+            },
+          },
+          () => {
+            throw new Error('callback must not execute if linking failed');
+          },
+        ),
+      /simulated junction failure/,
+    );
+
+    // Partial link + worktree were cleaned up cleanly (not left blocking pr-10)
+    const wtPath = path.join(worktreeBaseDir, 'pr-10');
+    assert.equal(fs.existsSync(wtPath), false);
+    assert.doesNotMatch(gitExec(userRepo, ['worktree', 'list']), /pr-10/);
+    // Original dependency folders & contents in userRepo remain intact
+    assert.equal(fs.readFileSync(path.join(nmRoot, 'sentinel.txt'), 'utf8'), 'real-nm\n');
+    assert.equal(fs.readFileSync(path.join(nmSub, 'sentinel2.txt'), 'utf8'), 'real-sub\n');
+    assert.equal(gitExec(userRepo, ['rev-parse', 'HEAD']).trim(), origLocalSha);
+
+    // Subsequent retry on pr-10 succeeds cleanly without being blocked
+    const retryRes = withIsolatedPrWorktree(
+      {
+        repoDir: userRepo,
+        worktreeBaseDir,
+        prNumber: 10,
+        targetBranch: 'feat/pr-same-branch',
+        sharedDirs: ['node_modules', path.join('apps', 'studio', 'node_modules')],
+      },
+      (retryWt) => {
+        assert.equal(
+          fs.readFileSync(path.join(retryWt, 'apps', 'studio', 'node_modules', 'sentinel2.txt'), 'utf8'),
+          'real-sub\n',
+        );
+        return 'ok';
+      },
+    );
+    assert.equal(retryRes.result, 'ok');
+    assert.equal(retryRes.preserved, false);
+    assert.equal(retryRes.preservedPath, null);
+    assert.equal(fs.existsSync(wtPath), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('Real Git regression: accurately reports preserved and preservedPath metadata when worktree retains changes', () => {
+  const { root, userRepo } = setupRealGitFixture();
+  const worktreeBaseDir = path.join(userRepo, '.work', 'worktrees');
+
+  try {
+    // 1. Normal return with dirty edits (e.g., spawnSync exited non-zero) reports exact preservedPath
+    const dirtyReturn = withIsolatedPrWorktree(
+      {
+        repoDir: userRepo,
+        worktreeBaseDir,
+        prNumber: 11,
+        targetBranch: 'feat/pr-same-branch',
+      },
+      (wtPath) => {
+        fs.writeFileSync(path.join(wtPath, 'uncommitted.txt'), 'kept\n');
+        return { status: 1 };
+      },
+    );
+    const expectedWt11 = path.join(worktreeBaseDir, 'pr-11');
+    assert.equal(dirtyReturn.result.status, 1);
+    assert.equal(dirtyReturn.preserved, true);
+    assert.equal(dirtyReturn.preservedPath, expectedWt11);
+    assert.equal(fs.readFileSync(path.join(expectedWt11, 'uncommitted.txt'), 'utf8'), 'kept\n');
+
+    // 2. Normal return with unpushed local commit also preserves worktree and reports preservedPath
+    const unpushedReturn = withIsolatedPrWorktree(
+      {
+        repoDir: userRepo,
+        worktreeBaseDir,
+        prNumber: 12,
+        targetBranch: 'feat/pr-same-branch',
+      },
+      (wtPath) => {
+        gitExec(wtPath, ['config', 'user.name', 'Handshake Agent']);
+        gitExec(wtPath, ['config', 'user.email', 'agent@example.com']);
+        fs.writeFileSync(path.join(wtPath, 'feature.txt'), 'committed-not-pushed\n');
+        gitExec(wtPath, ['add', 'feature.txt']);
+        gitExec(wtPath, ['commit', '-m', 'local commit']);
+        return { status: 0 };
+      },
+    );
+    const expectedWt12 = path.join(worktreeBaseDir, 'pr-12');
+    assert.equal(unpushedReturn.preserved, true);
+    assert.equal(unpushedReturn.preservedPath, expectedWt12);
+    assert.equal(fs.existsSync(expectedWt12), true);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

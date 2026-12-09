@@ -456,19 +456,23 @@ export function getGitStateSnapshot(cwd) {
   return { branch, headSha };
 }
 
-function linkSharedDependencies(repoDir, worktreePath) {
-  const createdLinks = [];
+function linkSharedDependencies(
+  repoDir,
+  worktreePath,
+  createdLinks,
+  sharedDirs = WORKTREE_SHARED_DIRS,
+  linkFn = (src, dst, type) => fs.symlinkSync(src, dst, type),
+) {
   const linkType = process.platform === 'win32' ? 'junction' : 'dir';
 
-  for (const rel of WORKTREE_SHARED_DIRS) {
+  for (const rel of sharedDirs) {
     const src = path.join(repoDir, rel);
     const dst = path.join(worktreePath, rel);
     if (!fs.existsSync(src) || fs.existsSync(dst)) continue;
     fs.mkdirSync(path.dirname(dst), { recursive: true });
-    fs.symlinkSync(src, dst, linkType);
+    linkFn(src, dst, linkType);
     createdLinks.push(dst);
   }
-  return createdLinks;
 }
 
 function unlinkCreatedLinks(createdLinks) {
@@ -488,10 +492,19 @@ function unlinkCreatedLinks(createdLinks) {
  * Executes PR fix work inside an isolated detached-HEAD git worktree anchored at `origin/<targetBranch>`.
  * - Guarantees the user's original branch, exact HEAD SHA, local `refs/heads/<targetBranch>` ref,
  *   and main working tree are never modified or advanced (even when the user starts on `<targetBranch>`).
- * - Never discards or force-resets changes inside the worktree on error or unpushed commits.
+ * - Cleans up partial setup links/worktrees if setup fails before changes exist, while never removing
+ *   or discarding any worktree that holds dirty files or unpushed commits.
+ * - Computes cleanup/preservation before returning `{ result, worktreePath, preserved, preservedPath }`.
  */
 export function withIsolatedPrWorktree(
-  { repoDir, worktreeBaseDir, prNumber, targetBranch },
+  {
+    repoDir,
+    worktreeBaseDir,
+    prNumber,
+    targetBranch,
+    sharedDirs = WORKTREE_SHARED_DIRS,
+    linkFn,
+  },
   fn,
 ) {
   const worktreePath = path.join(worktreeBaseDir, `pr-${prNumber}`);
@@ -501,23 +514,31 @@ export function withIsolatedPrWorktree(
     );
   }
 
-  const snapshot = getGitStateSnapshot(repoDir);
-  gitExec(repoDir, ['fetch', 'origin', targetBranch], { stdio: 'inherit' });
-
-  fs.mkdirSync(worktreeBaseDir, { recursive: true });
-  gitExec(repoDir, ['worktree', 'add', '--detach', worktreePath, `origin/${targetBranch}`], {
-    stdio: 'inherit',
-  });
-
-  const createdLinks = linkSharedDependencies(repoDir, worktreePath);
+  let worktreeCreated = false;
+  const createdLinks = [];
+  let result;
+  let caughtError = null;
   let preservedPath = null;
 
   try {
-    const result = fn(worktreePath, snapshot);
-    return { result, worktreePath, preservedPath: null };
-  } finally {
-    unlinkCreatedLinks(createdLinks);
+    const snapshot = getGitStateSnapshot(repoDir);
+    gitExec(repoDir, ['fetch', 'origin', targetBranch], { stdio: 'inherit' });
 
+    fs.mkdirSync(worktreeBaseDir, { recursive: true });
+    gitExec(repoDir, ['worktree', 'add', '--detach', worktreePath, `origin/${targetBranch}`], {
+      stdio: 'inherit',
+    });
+    worktreeCreated = true;
+
+    linkSharedDependencies(repoDir, worktreePath, createdLinks, sharedDirs, linkFn);
+    result = fn(worktreePath, snapshot);
+  } catch (err) {
+    caughtError = err;
+  }
+
+  unlinkCreatedLinks(createdLinks);
+
+  if (worktreeCreated) {
     const wtClean = isGitWorkingTreeClean(worktreePath);
     const unpushedCount = Number(
       gitExec(worktreePath, ['rev-list', '--count', `origin/${targetBranch}..HEAD`]).trim(),
@@ -532,6 +553,21 @@ export function withIsolatedPrWorktree(
       );
     }
   }
+
+  if (caughtError) {
+    if (preservedPath && typeof caughtError === 'object' && caughtError !== null) {
+      caughtError.preserved = true;
+      caughtError.preservedPath = preservedPath;
+    }
+    throw caughtError;
+  }
+
+  return {
+    result,
+    worktreePath,
+    preserved: preservedPath !== null,
+    preservedPath,
+  };
 }
 
 export function buildFixPrompt(pr, decision, worktreePath) {
