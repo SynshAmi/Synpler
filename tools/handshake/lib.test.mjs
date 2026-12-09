@@ -551,6 +551,72 @@ test('Real Git regression: accurately reports preserved and preservedPath metada
   }
 });
 
+test('Real Git regression: cleans partially registered worktree on add failure and preserves original error when cleanup fails', () => {
+  const { root, userRepo } = setupRealGitFixture();
+  const worktreeBaseDir = path.join(userRepo, '.work', 'worktrees');
+
+  try {
+    // 1. Simulate `git worktree add` registering the worktree on disk then exiting non-zero
+    assert.throws(
+      () =>
+        withIsolatedPrWorktree(
+          {
+            repoDir: userRepo,
+            worktreeBaseDir,
+            prNumber: 13,
+            targetBranch: 'feat/pr-same-branch',
+            git: (cwd, args, opts) => {
+              const out = gitExec(cwd, args, opts);
+              if (args[0] === 'worktree' && args[1] === 'add') {
+                throw new Error('simulated post-registration worktree add failure');
+              }
+              return out;
+            },
+          },
+          () => {
+            throw new Error('callback must not run');
+          },
+        ),
+      /simulated post-registration worktree add failure/,
+    );
+
+    // Cleaned via actual git registration inspection, so directory and registration are gone
+    const wt13 = path.join(worktreeBaseDir, 'pr-13');
+    assert.equal(fs.existsSync(wt13), false);
+    assert.doesNotMatch(gitExec(userRepo, ['worktree', 'list']), /pr-13/);
+
+    // 2. When callback throws AND cleanup (`worktree remove`) fails, original error is preserved
+    let thrown = null;
+    try {
+      withIsolatedPrWorktree(
+        {
+          repoDir: userRepo,
+          worktreeBaseDir,
+          prNumber: 14,
+          targetBranch: 'feat/pr-same-branch',
+          git: (cwd, args, opts) => {
+            if (args[0] === 'worktree' && args[1] === 'remove') {
+              throw new Error('simulated cleanup remove failure');
+            }
+            return gitExec(cwd, args, opts);
+          },
+        },
+        () => {
+          throw new Error('original agent failure');
+        },
+      );
+    } catch (err) {
+      thrown = err;
+    }
+
+    assert.ok(thrown instanceof Error);
+    assert.match(thrown.message, /original agent failure/);
+    assert.match(thrown.cleanupError?.message || '', /simulated cleanup remove failure/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('enforces per-PR execution lock and reclaims stale dead-PID locks', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'synpler-lock-test-'));
   try {

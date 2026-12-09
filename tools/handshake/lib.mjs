@@ -488,13 +488,24 @@ function unlinkCreatedLinks(createdLinks) {
   }
 }
 
+function isWorktreeRegistered(repoDir, worktreePath, git = gitExec) {
+  const target = path.resolve(worktreePath).toLowerCase();
+  const out = git(repoDir, ['worktree', 'list', '--porcelain']);
+  for (const line of out.split(/\r?\n/)) {
+    if (!line.startsWith('worktree ')) continue;
+    const listed = path.resolve(line.slice('worktree '.length).trim()).toLowerCase();
+    if (listed === target) return true;
+  }
+  return false;
+}
+
 /**
  * Executes PR fix work inside an isolated detached-HEAD git worktree anchored at `origin/<targetBranch>`.
  * - Guarantees the user's original branch, exact HEAD SHA, local `refs/heads/<targetBranch>` ref,
  *   and main working tree are never modified or advanced (even when the user starts on `<targetBranch>`).
- * - Cleans up partial setup links/worktrees if setup fails before changes exist, while never removing
- *   or discarding any worktree that holds dirty files or unpushed commits.
- * - Computes cleanup/preservation before returning `{ result, worktreePath, preserved, preservedPath }`.
+ * - Cleans up partial setup links/worktrees based on actual Git registration and filesystem state,
+ *   while never removing or discarding any worktree that holds dirty files or unpushed commits.
+ * - Preserves setup/agent errors independently of any cleanup failures and accurately reports `preservedPath`.
  */
 export function withIsolatedPrWorktree(
   {
@@ -504,31 +515,31 @@ export function withIsolatedPrWorktree(
     targetBranch,
     sharedDirs = WORKTREE_SHARED_DIRS,
     linkFn,
+    git = gitExec,
   },
   fn,
 ) {
   const worktreePath = path.join(worktreeBaseDir, `pr-${prNumber}`);
-  if (fs.existsSync(worktreePath)) {
+  if (fs.existsSync(worktreePath) || isWorktreeRegistered(repoDir, worktreePath, git)) {
     throw new Error(
       `Isolated worktree ${worktreePath} already exists (may contain preserved changes); inspect or remove it cleanly before retrying.`,
     );
   }
 
-  let worktreeCreated = false;
   const createdLinks = [];
   let result;
   let caughtError = null;
+  let cleanupError = null;
   let preservedPath = null;
 
   try {
     const snapshot = getGitStateSnapshot(repoDir);
-    gitExec(repoDir, ['fetch', 'origin', targetBranch], { stdio: 'inherit' });
+    git(repoDir, ['fetch', 'origin', targetBranch], { stdio: 'inherit' });
 
     fs.mkdirSync(worktreeBaseDir, { recursive: true });
-    gitExec(repoDir, ['worktree', 'add', '--detach', worktreePath, `origin/${targetBranch}`], {
+    git(repoDir, ['worktree', 'add', '--detach', worktreePath, `origin/${targetBranch}`], {
       stdio: 'inherit',
     });
-    worktreeCreated = true;
 
     linkSharedDependencies(repoDir, worktreePath, createdLinks, sharedDirs, linkFn);
     result = fn(worktreePath, snapshot);
@@ -536,30 +547,61 @@ export function withIsolatedPrWorktree(
     caughtError = err;
   }
 
-  unlinkCreatedLinks(createdLinks);
+  try {
+    unlinkCreatedLinks(createdLinks);
 
-  if (worktreeCreated) {
-    const wtClean = isGitWorkingTreeClean(worktreePath);
-    const unpushedCount = Number(
-      gitExec(worktreePath, ['rev-list', '--count', `origin/${targetBranch}..HEAD`]).trim(),
-    );
+    const registered = isWorktreeRegistered(repoDir, worktreePath, git);
+    const dirExists = fs.existsSync(worktreePath);
 
-    if (wtClean && unpushedCount === 0) {
-      gitExec(repoDir, ['worktree', 'remove', worktreePath], { stdio: 'inherit' });
-    } else {
-      preservedPath = worktreePath;
-      console.warn(
-        `[handshake] Preserving isolated worktree at "${preservedPath}" (clean=${wtClean}, unpushedCommits=${unpushedCount}); no changes discarded.`,
+    if (registered && dirExists) {
+      const wtClean = isGitWorkingTreeClean(worktreePath);
+      const unpushedCount = Number(
+        git(worktreePath, ['rev-list', '--count', `origin/${targetBranch}..HEAD`]).trim(),
       );
+
+      if (wtClean && unpushedCount === 0) {
+        git(repoDir, ['worktree', 'remove', worktreePath], { stdio: 'inherit' });
+      } else {
+        preservedPath = worktreePath;
+        console.warn(
+          `[handshake] Preserving isolated worktree at "${preservedPath}" (clean=${wtClean}, unpushedCommits=${unpushedCount}); no changes discarded.`,
+        );
+      }
+    } else if (registered && !dirExists) {
+      git(repoDir, ['worktree', 'prune'], { stdio: 'inherit' });
+    } else if (!registered && dirExists) {
+      if (fs.readdirSync(worktreePath).length === 0) {
+        fs.rmdirSync(worktreePath);
+      } else {
+        preservedPath = worktreePath;
+        console.warn(
+          `[handshake] Preserving non-empty unregistered worktree directory at "${preservedPath}".`,
+        );
+      }
+    }
+  } catch (err) {
+    cleanupError = err;
+    console.error(`[handshake] Cleanup failed for ${worktreePath}:`, err);
+    if (fs.existsSync(worktreePath)) {
+      preservedPath = worktreePath;
     }
   }
 
   if (caughtError) {
-    if (preservedPath && typeof caughtError === 'object' && caughtError !== null) {
-      caughtError.preserved = true;
-      caughtError.preservedPath = preservedPath;
+    if (typeof caughtError === 'object' && caughtError !== null) {
+      if (preservedPath) {
+        caughtError.preserved = true;
+        caughtError.preservedPath = preservedPath;
+      }
+      if (cleanupError) {
+        caughtError.cleanupError = cleanupError;
+      }
     }
     throw caughtError;
+  }
+
+  if (cleanupError) {
+    throw cleanupError;
   }
 
   return {
