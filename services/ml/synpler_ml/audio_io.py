@@ -40,7 +40,11 @@ def validate_wav_file(wav_path: Path, max_duration_sec: int, max_upload_mb: int)
     try:
         info = sf.info(str(wav_path))
     except Exception as exc:
-        raise AudioValidationError("BAD_AUDIO", f"Invalid or corrupted audio file: {exc}", 400) from exc
+        raise AudioValidationError(
+            "BAD_AUDIO",
+            f"Invalid or corrupted audio file: {exc}",
+            400,
+        ) from exc
 
     if info.frames <= 0 or info.samplerate <= 0:
         raise AudioValidationError("BAD_AUDIO", "Audio file contains no samples.", 400)

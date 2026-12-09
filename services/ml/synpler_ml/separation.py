@@ -6,8 +6,6 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
 
-import numpy as np
-
 from synpler_ml.audio_io import read_audio_44k_stereo, write_pcm16_wav
 
 MODEL_STEMS: dict[str, list[str]] = {
@@ -76,7 +74,10 @@ class DemucsSeparator:
                 m.eval()  # type: ignore[attr-defined]
                 self._models[model_name] = m
             except Exception as exc:
-                raise SeparatorError("MODEL_LOAD_FAILED", f"Failed to load model {model_name}: {exc}") from exc
+                raise SeparatorError(
+                    "MODEL_LOAD_FAILED",
+                    f"Failed to load model {model_name}: {exc}",
+                ) from exc
         return self._models[model_name]
 
     def separate(
@@ -98,7 +99,7 @@ class DemucsSeparator:
         model = self._get_model(model_name)
         mix = torch.from_numpy(arr).unsqueeze(0).to(self.device)
 
-        def run_apply(seg: float | None) -> torch.Tensor:
+        def run_apply(mix_tensor: torch.Tensor, seg: float | None) -> torch.Tensor:
             kwargs: dict[str, object] = {
                 "shifts": self.shifts,
                 "overlap": self.overlap,
@@ -108,11 +109,11 @@ class DemucsSeparator:
             if seg is not None:
                 kwargs["segment"] = seg
             with torch.no_grad():
-                return apply_model(model, mix, **kwargs)
+                return apply_model(model, mix_tensor, **kwargs)
 
         on_progress(0.15, "separating")
         try:
-            stems = run_apply(self.segment_sec)
+            stems = run_apply(mix, self.segment_sec)
         except torch.cuda.OutOfMemoryError as oom_exc:
             if self.device != "cuda":
                 raise SeparatorError("GPU_OOM", f"Out of memory: {oom_exc}") from oom_exc
@@ -124,12 +125,13 @@ class DemucsSeparator:
                     "GPU out of memory during stem separation. Try a shorter clip.",
                 ) from oom_exc
             try:
-                stems = run_apply(fallback_seg)
+                stems = run_apply(mix, fallback_seg)
             except torch.cuda.OutOfMemoryError as oom2:
                 torch.cuda.empty_cache()
                 raise SeparatorError(
                     "GPU_OOM",
-                    "GPU out of memory even with smaller segment length. Try a shorter clip or CPU mode.",
+                    "GPU out of memory even with smaller segment length. "
+                    "Try a shorter clip or CPU mode.",
                 ) from oom2
 
         if self.device == "cuda":
