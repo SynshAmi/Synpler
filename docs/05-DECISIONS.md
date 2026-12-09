@@ -99,24 +99,6 @@ Decision: Make `toneCtx` optional in `createMasterChain` so native offline rende
 Alternatives considered: Routing `renderSinglePadOffline` through `Tone.Offline` (adds unnecessary wrapper overhead per pad in batch ZIP exports).
 Consequences / trade-offs: 16-pad bank ZIP export completes smoothly in `< 2 s`; rendered pad endpoints stay below `-60 dBFS` with zero step discontinuity.
 
-### D-046 — GitHub as shared source of truth and PR-only workflow
-2026-12-09 · Accepted · Handshake
-Context: Antigravity runs locally while an independent ChatGPT reviewer inspects the GitHub repository state and pull requests.
-Decision: Never push directly to `main`. All meaningful implementation, architecture, decision, milestone, or status updates must land on feature branches via pull requests, keeping `docs/05-DECISIONS.md` and `docs/06-STATUS.md` synchronized in the same commit cycle and recording test evidence in PR descriptions.
-Alternatives considered: Periodic doc batch commits (rejected because reviewer context on GitHub goes stale between PRs).
-Consequences / trade-offs: GitHub always reflects current architecture, decisions, and verified status for both agents and the owner.
-
-### D-047 — Automated Antigravity ↔ ChatGPT PR handshake architecture
-2026-12-09 · Proposed · H0–H3
-Context: GitHub repo `SynshAmi/Synpler` is public and uses `object-format=sha256` (64-char commit SHAs). PR reviews are performed by ChatGPT in the owner's conversation using its GitHub access rather than a separate OpenAI API pipeline. Antigravity runs locally via `agy.exe` (`--print`).
-Decision:
-1. Run `.github/workflows/ci.yml` (`pnpm check`, `pnpm build`, `ruff check services/ml`, `pytest -m "not slow"`) as the automated code-quality gate on internal PRs authored by `SynshAmi`.
-2. ChatGPT posts independent PR reviews/comments directly to GitHub containing a structured `<!-- synpler-review:v1 {...} -->` JSON payload tied to the exact PR `headSha`.
-3. Local Windows orchestrator (`tools/handshake/watch.mjs`) polls GitHub via `gh` CLI (PR reviews, PR comments, and fail-closed required CI checks), keeps automated review reactions disabled by default (`SYNPLER_TRUSTED_REVIEWERS=[]`, never assuming `SynshAmi` is the bot reviewer) until the ChatGPT integration login is explicitly verified and set, rejects stale SHAs, enforces per-PR lockfiles (`.work/locks/pr-<num>.lock`), caps automated fix rounds at `5` (advancing rounds/`lastHandledSha` only on clean `0` exits), executes fixes inside an isolated detached-HEAD Git worktree (`.work/worktrees/pr-<num>`) anchored at `origin/<branch>` (with OS junctions/symlinks to shared dependencies and `git push origin HEAD:refs/heads/<branch>`) so the user's checked-out branch, exact HEAD SHA, local branch refs, and working tree are never touched even when on the same branch—preserving dirty/unpushed worktrees on error—pauses on `needs-owner-approval` / protected paths / `requiresOwnerApproval`, and **never auto-merges** (`ready_for_manual_merge` awaits owner confirmation during validation).
-4. Local Chrome Playwright (`tests/browser/`) and RTX 4050 Demucs suites remain local pre-push gates since hosted GitHub runners lack local GPU/hardware.
-Alternatives considered: GitHub Actions OpenAI API workflow (rejected by owner in favor of direct ChatGPT conversation review via GitHub) or auto-merging on approval (deferred until manual validation passes).
-Consequences / trade-offs: Requires zero API keys or billing setup; requires `gh auth login`, a `main` branch protection rule, and explicit `SYNPLER_TRUSTED_REVIEWERS=<verified-login>` configuration after verifying ChatGPT's GitHub author identity on PR #1.
-
 ---
 
 ## 2. Assumptions register

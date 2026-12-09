@@ -171,40 +171,14 @@ Chrome → `chrome://extensions` → Developer mode → **Load unpacked** → `a
 
 Demucs downloads model weights on first use into the Torch hub cache (`TORCH_HOME`). The first separation therefore takes longer and needs internet once; afterwards it works offline.
 
-### 6.5 PR Workflow & ChatGPT Review Protocol
+### 6.5 CI Workflow
 
-All work lands via feature branches and Pull Requests targeting `main`. CI (`.github/workflows/ci.yml`) runs TypeScript typechecking, ESLint, Vitest unit tests, `tools/handshake/lib.test.mjs`, production builds, `ruff`, and fast ML tests on every internal PR authored by `SynshAmi`.
+GitHub Actions (`.github/workflows/ci.yml`) runs two automated checks on pushes to `main` and same-repository pull requests authored by `SynshAmi` (using `actions/checkout@v7` for SHA-256 repository support):
 
-Independent PR reviews are performed directly by ChatGPT via its GitHub integration and posted as a PR review or PR comment containing a structured HTML marker targeting the exact PR head commit SHA:
+- **`js-checks` (`Typecheck, lint, unit tests, build`):** `pnpm install --frozen-lockfile`, `pnpm check`, and `pnpm build`.
+- **`ml-fast` (`Python ML lint & fast API tests`):** installs lightweight ML/API dependencies and runs `ruff check services/ml` and `pytest services/ml/tests -m "not slow"`.
 
-```markdown
-<!-- synpler-review:v1
-{
-  "headSha": "<exact 40-char or 64-char PR head SHA>",
-  "verdict": "approve" | "request_changes",
-  "requiresOwnerApproval": false,
-  "ownerApprovalReason": null,
-  "docsInSync": true,
-  "summary": "Brief summary of findings or approval.",
-  "findings": [
-    {
-      "id": "F1",
-      "severity": "blocking" | "non_blocking",
-      "file": "path/to/file.ts",
-      "line": 42,
-      "issue": "What is wrong",
-      "expectedFix": "Concrete fix required"
-    }
-  ]
-}
--->
-```
-
-Run the local Windows PR watcher (`node tools/handshake/watch.mjs --once` or continuous polling) to detect failed CI checks or verified ChatGPT PR reviews:
-
-- **Fail-closed CI gate:** Empty or missing required CI checks (`Typecheck, lint, unit tests, build` and `Python ML lint & fast API tests`) never count as passed and never allow `ready_for_manual_merge`.
-- **Safe reviewer activation:** Automated review reactions are **disabled by default** (`SYNPLER_TRUSTED_REVIEWERS` defaults empty — `SynshAmi` is never assumed to be a ChatGPT reviewer). Verify the exact GitHub author login used by ChatGPT's integration on PR #1 and set `SYNPLER_TRUSTED_REVIEWERS=<verified-login>` before enabling live review reactions.
-- **Isolated Git worktree & state safety:** Handshake rounds and `lastHandledSha` advance only on a clean `0` exit from `agy.exe`; spawn errors or non-zero exits leave the commit retryable. PR fixes execute inside an isolated detached-HEAD Git worktree (`.work/worktrees/pr-<n>` linked with workspace dependencies via OS junctions/symlinks) anchored at `origin/<branch>`, pushing with `git push origin HEAD:refs/heads/<branch>`. The user's original branch, exact HEAD SHA, local branch refs, and working-tree files are never touched or advanced—even if the user is checked out on the same PR branch. Dirty or unpushed worktrees after errors are preserved on disk cleanly without reset or deletion. Enforces `.work/locks/pr-<n>.lock`, a 5-round cap, protected-file/owner-approval pauses, and **never auto-merges**.
+Browser Playwright specs (`pnpm test:browser`) and full Demucs GPU benchmarks (`pytest -m slow`) remain local verification steps.
 
 ---
 

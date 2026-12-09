@@ -46,13 +46,3 @@ Maintained by Antigravity. Update at the end of every working session and milest
 | Date | Milestone | Checklist items passed / total | Failures and follow-ups |
 |---|---|---|---|
 | | | | |
-
-## Automation & Handshake (H0–H4)
-
-| ID | Milestone | State | Summary / Evidence | Next / Blocker |
-|---|---|---|---|---|
-| H0 | Tooling & branch rules | In progress | `gh` CLI (`2.106.1`) & `agy.exe` (`1.5.26`) installed; docs & rules (`D-046`, `D-047`, `docs/04-ENGINEERING.md` §6.5) updated on `feat/handshake-automation`. | Owner completes `gh auth login` and configures `main` branch protection rule. |
-| H1 | CI code-quality gate | Implemented (branch) | `.github/workflows/ci.yml` (`actions/checkout@v7` for SHA-256 repo support, `pnpm check`, `pnpm build`, `ruff`, fast ML `pytest`, 15/10-min timeouts, non-fork `SynshAmi` guard); fixed 20 `services/ml` Ruff lint issues after run `48426683413`. | Pending green CI re-run on PR #1. |
-| H2 | ChatGPT review protocol | Implemented (branch) | Structured `<!-- synpler-review:v1 ... -->` review marker schema documented (`04-ENGINEERING.md` §6.5); automated review reactions disabled until verified reviewer login is set via `SYNPLER_TRUSTED_REVIEWERS`. | Verify ChatGPT GitHub write posting & actual author login on PR #1. |
-| H3 | Local Windows watcher | Implemented (branch) | `tools/handshake/{lib.mjs,watch.mjs,lib.test.mjs}` (`11/11` `node --test` tests including real SHA-256 temporary Git repo regression tests: failure-safe isolated detached-HEAD PR worktree setup, partial registration/link rollback & error preservation, accurate `preservedPath` metadata, dirty/unpushed error preservation, fail-closed CI rollups, disabled default reviewer allowlist, stale-SHA rejection, retryable error/spawn exits, 5-round cap, per-PR lock, owner pause, no auto-merge). | Pending live end-to-end test in H4. |
-| H4 | End-to-end handshake dry run | Not started | Full PR → CI → ChatGPT review → Antigravity fix → re-review → manual merge validation. | Awaits H0 auth & PR #1 creation. |
