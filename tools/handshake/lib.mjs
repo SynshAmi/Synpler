@@ -21,6 +21,14 @@ export const PROTECTED_PATH_PATTERNS = [
   /^NOTICE$/,
 ];
 
+const WORKTREE_SHARED_DIRS = [
+  'node_modules',
+  path.join('packages', 'shared', 'node_modules'),
+  path.join('apps', 'studio', 'node_modules'),
+  path.join('apps', 'extension', 'node_modules'),
+  path.join('services', 'ml', '.venv'),
+];
+
 /**
  * Accepts both legacy 40-char SHA-1 and GitHub SHA-256 64-char commit/tree/blob hashes.
  */
@@ -427,63 +435,106 @@ export function releasePrLock(lockPath) {
   fs.rmSync(lockPath, { force: true });
 }
 
-export function defaultGitRunner(args, opts = {}) {
-  return execFileSync('git', args, { encoding: 'utf8', ...opts });
+export function gitExec(cwd, args, opts = {}) {
+  return execFileSync('git', args, { cwd, encoding: 'utf8', ...opts });
 }
 
-export function isGitWorkingTreeClean(git = defaultGitRunner) {
-  const status = git(['status', '--porcelain', '--untracked-files=all']).trim();
+export function isGitWorkingTreeClean(cwd) {
+  const status = gitExec(cwd, ['status', '--porcelain', '--untracked-files=all']).trim();
   return status.length === 0;
 }
 
-export function getCurrentGitRef(git = defaultGitRunner) {
+export function getGitStateSnapshot(cwd) {
+  let branch = null;
   try {
-    const branch = git(['symbolic-ref', '--quiet', '--short', 'HEAD']).trim();
-    if (branch) return { kind: 'branch', ref: branch };
+    const b = gitExec(cwd, ['symbolic-ref', '--quiet', '--short', 'HEAD']).trim();
+    if (b) branch = b;
   } catch {
-    // Detached HEAD falls back to exact SHA below
+    branch = null;
   }
-  const sha = git(['rev-parse', 'HEAD']).trim();
-  return { kind: 'detached', ref: sha };
+  const headSha = gitExec(cwd, ['rev-parse', 'HEAD']).trim();
+  return { branch, headSha };
+}
+
+function linkSharedDependencies(repoDir, worktreePath) {
+  const createdLinks = [];
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+
+  for (const rel of WORKTREE_SHARED_DIRS) {
+    const src = path.join(repoDir, rel);
+    const dst = path.join(worktreePath, rel);
+    if (!fs.existsSync(src) || fs.existsSync(dst)) continue;
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
+    fs.symlinkSync(src, dst, linkType);
+    createdLinks.push(dst);
+  }
+  return createdLinks;
+}
+
+function unlinkCreatedLinks(createdLinks) {
+  for (const linkPath of createdLinks) {
+    try {
+      const stat = fs.lstatSync(linkPath);
+      if (stat.isSymbolicLink()) {
+        fs.unlinkSync(linkPath);
+      }
+    } catch {
+      // Ignore already absent link
+    }
+  }
 }
 
 /**
- * Switches cleanly to targetBranch for PR work only when the starting working tree is clean,
- * and guarantees restoring originalRef in finally without ever discarding or forcing over changes.
+ * Executes PR fix work inside an isolated detached-HEAD git worktree anchored at `origin/<targetBranch>`.
+ * - Guarantees the user's original branch, exact HEAD SHA, local `refs/heads/<targetBranch>` ref,
+ *   and main working tree are never modified or advanced (even when the user starts on `<targetBranch>`).
+ * - Never discards or force-resets changes inside the worktree on error or unpushed commits.
  */
-export function withPreservedGitState(targetBranch, fn, git = defaultGitRunner) {
-  if (!isGitWorkingTreeClean(git)) {
+export function withIsolatedPrWorktree(
+  { repoDir, worktreeBaseDir, prNumber, targetBranch },
+  fn,
+) {
+  const worktreePath = path.join(worktreeBaseDir, `pr-${prNumber}`);
+  if (fs.existsSync(worktreePath)) {
     throw new Error(
-      'Local git working tree has uncommitted or untracked changes; refusing to switch branches.',
+      `Isolated worktree ${worktreePath} already exists (may contain preserved changes); inspect or remove it cleanly before retrying.`,
     );
   }
 
-  const origin = getCurrentGitRef(git);
-  const needsSwitch = origin.kind !== 'branch' || origin.ref !== targetBranch;
+  const snapshot = getGitStateSnapshot(repoDir);
+  gitExec(repoDir, ['fetch', 'origin', targetBranch], { stdio: 'inherit' });
+
+  fs.mkdirSync(worktreeBaseDir, { recursive: true });
+  gitExec(repoDir, ['worktree', 'add', '--detach', worktreePath, `origin/${targetBranch}`], {
+    stdio: 'inherit',
+  });
+
+  const createdLinks = linkSharedDependencies(repoDir, worktreePath);
+  let preservedPath = null;
 
   try {
-    git(['fetch', 'origin', targetBranch], { stdio: 'inherit' });
-    if (needsSwitch) {
-      git(['checkout', targetBranch], { stdio: 'inherit' });
-    }
-    git(['merge', '--ff-only', `origin/${targetBranch}`], { stdio: 'inherit' });
-    return fn();
+    const result = fn(worktreePath, snapshot);
+    return { result, worktreePath, preservedPath: null };
   } finally {
-    const current = getCurrentGitRef(git);
-    const shouldRestore = origin.kind !== current.kind || origin.ref !== current.ref;
-    if (shouldRestore) {
-      if (isGitWorkingTreeClean(git)) {
-        git(['checkout', origin.ref], { stdio: 'inherit' });
-      } else {
-        console.warn(
-          `[handshake] Working tree is dirty after execution; keeping branch "${current.ref}" checked out so changes are preserved cleanly and never discarded or leaked onto "${origin.ref}".`,
-        );
-      }
+    unlinkCreatedLinks(createdLinks);
+
+    const wtClean = isGitWorkingTreeClean(worktreePath);
+    const unpushedCount = Number(
+      gitExec(worktreePath, ['rev-list', '--count', `origin/${targetBranch}..HEAD`]).trim(),
+    );
+
+    if (wtClean && unpushedCount === 0) {
+      gitExec(repoDir, ['worktree', 'remove', worktreePath], { stdio: 'inherit' });
+    } else {
+      preservedPath = worktreePath;
+      console.warn(
+        `[handshake] Preserving isolated worktree at "${preservedPath}" (clean=${wtClean}, unpushedCommits=${unpushedCount}); no changes discarded.`,
+      );
     }
   }
 }
 
-export function buildFixPrompt(pr, decision) {
+export function buildFixPrompt(pr, decision, worktreePath) {
   const marker = decision.review?.marker;
   const serializedReview = marker
     ? JSON.stringify(
@@ -504,7 +555,8 @@ export function buildFixPrompt(pr, decision) {
       ? decision.failingChecks.map((c) => `- ${c.name}: ${c.conclusion}`).join('\n')
       : 'None';
 
-  return `You are resuming Synpler work on PR #${pr.number} (branch \`${pr.headRefName}\`, head SHA \`${pr.headRefOid}\`).
+  return `You are resuming Synpler work on PR #${pr.number} (remote PR branch \`${pr.headRefName}\`, head SHA \`${pr.headRefOid}\`).
+You are running inside an isolated detached-HEAD git worktree at: \`${worktreePath}\`.
 
 Trigger: ${decision.reason}
 
@@ -519,10 +571,13 @@ ${serializedReview}
 \`\`\`
 
 ### Required Actions
-1. Inspect the referenced files, tests, and relevant documentation in \`docs/\`.
+1. Inspect the referenced files, tests, and relevant documentation in \`docs/\` inside this worktree.
 2. Implement clean fixes addressing every blocking finding and/or CI failure without weakening tests or product guarantees.
 3. Update \`docs/05-DECISIONS.md\` and \`docs/06-STATUS.md\` in the same work cycle if behavior, architecture, status, or decisions changed.
 4. Run \`pnpm check\` and \`pnpm build\` locally (plus any affected Playwright specs in \`apps/studio/tests/browser/\`).
-5. Commit and push to branch \`${pr.headRefName}\` only, and update the PR body with observed test results.
-6. If any finding requires a product decision or credentials, stop cleanly and explain without pushing.`;
+5. Commit inside this detached-HEAD worktree and push to the PR branch via:
+   \`git push origin HEAD:refs/heads/${pr.headRefName}\`
+   (never push directly to \`main\`, and never modify the main repository checkout).
+6. Update the PR description with observed test results.
+7. If any finding requires a product decision or credentials, stop cleanly and explain without pushing.`;
 }

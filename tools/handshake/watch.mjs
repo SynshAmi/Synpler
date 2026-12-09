@@ -11,11 +11,12 @@ import {
   isValidGitSha,
   recordExecutionOutcome,
   releasePrLock,
-  withPreservedGitState,
+  withIsolatedPrWorktree,
 } from './lib.mjs';
 
 const STATE_PATH = path.resolve(process.cwd(), '.work/handshake-state.json');
 const LOCK_DIR = path.resolve(process.cwd(), '.work/locks');
+const WORKTREE_BASE_DIR = path.resolve(process.cwd(), '.work/worktrees');
 
 function resolveExe(candidates, fallbackName) {
   for (const p of candidates) {
@@ -94,6 +95,8 @@ async function pollOnce(opts) {
     return;
   }
 
+  const repoDir = process.cwd();
+
   for (const pr of prs) {
     if (!isValidGitSha(pr.headRefOid)) {
       console.warn(`[handshake] Skipping PR #${pr.number}: invalid head SHA "${pr.headRefOid}"`);
@@ -132,21 +135,31 @@ async function pollOnce(opts) {
     }
 
     if (opts.dryRun) {
-      console.log(`[dry-run] Would lock PR #${pr.number} and invoke ${AGY_EXE}`);
+      console.log(
+        `[dry-run] Would lock PR #${pr.number} and invoke ${AGY_EXE} in isolated worktree`,
+      );
       continue;
     }
 
     let lockPath = null;
     try {
       lockPath = acquirePrLock(LOCK_DIR, pr.number, pr.headRefOid);
-      const execResult = withPreservedGitState(pr.headRefName, () => {
-        const prompt = buildFixPrompt(pr, decision);
-        return spawnSync(
-          AGY_EXE,
-          ['--print', '--mode', 'accept-edits', '--output-format', 'text', prompt],
-          { stdio: 'inherit', shell: false },
-        );
-      });
+      const { result: execResult } = withIsolatedPrWorktree(
+        {
+          repoDir,
+          worktreeBaseDir: WORKTREE_BASE_DIR,
+          prNumber: pr.number,
+          targetBranch: pr.headRefName,
+        },
+        (worktreePath) => {
+          const prompt = buildFixPrompt(pr, decision, worktreePath);
+          return spawnSync(
+            AGY_EXE,
+            ['--print', '--mode', 'accept-edits', '--output-format', 'text', prompt],
+            { cwd: worktreePath, stdio: 'inherit', shell: false },
+          );
+        },
+      );
 
       const outcome = recordExecutionOutcome(entry, pr.headRefOid, execResult);
       state.prs[prKey] = outcome.entry;

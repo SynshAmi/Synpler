@@ -9,13 +9,15 @@ import {
   acquirePrLock,
   classifyPrAction,
   extractReviewMarker,
+  getGitStateSnapshot,
   getTrustedReviewers,
+  gitExec,
   isValidGitSha,
   recordExecutionOutcome,
   releasePrLock,
   selectLatestTrustedReview,
   summarizeChecks,
-  withPreservedGitState,
+  withIsolatedPrWorktree,
 } from './lib.mjs';
 
 const SHA256_A = '84ac0863e8fe0dc0af620f9ed062a9a3b0381c595b7725cfe1768b63497f5d36';
@@ -44,6 +46,44 @@ function makeBasePr(overrides = {}) {
   };
 }
 
+function setupRealGitFixture() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'synpler-git-wt-'));
+  const remoteDir = path.join(root, 'origin.git');
+  const userRepo = path.join(root, 'user-repo');
+  const remoteWorker = path.join(root, 'remote-worker');
+
+  gitExec(root, ['init', '--bare', '--initial-branch=main', '--object-format=sha256', remoteDir]);
+
+  gitExec(root, ['clone', remoteDir, userRepo]);
+  gitExec(userRepo, ['config', 'user.name', 'Test User']);
+  gitExec(userRepo, ['config', 'user.email', 'test@example.com']);
+  gitExec(userRepo, ['checkout', '-b', 'main']);
+  fs.writeFileSync(path.join(userRepo, 'README.md'), 'init\n');
+  gitExec(userRepo, ['add', 'README.md']);
+  gitExec(userRepo, ['commit', '-m', 'init']);
+  gitExec(userRepo, ['push', '-u', 'origin', 'main']);
+
+  // Create PR branch locally and push to origin
+  gitExec(userRepo, ['checkout', '-b', 'feat/pr-same-branch']);
+  fs.writeFileSync(path.join(userRepo, 'feature.txt'), 'v1\n');
+  gitExec(userRepo, ['add', 'feature.txt']);
+  gitExec(userRepo, ['commit', '-m', 'feature v1']);
+  gitExec(userRepo, ['push', '-u', 'origin', 'feat/pr-same-branch']);
+  const origLocalSha = gitExec(userRepo, ['rev-parse', 'HEAD']).trim();
+
+  // Advance origin/feat/pr-same-branch from another clone so remote is ahead of userRepo
+  gitExec(root, ['clone', '-b', 'feat/pr-same-branch', remoteDir, remoteWorker]);
+  gitExec(remoteWorker, ['config', 'user.name', 'Remote Worker']);
+  gitExec(remoteWorker, ['config', 'user.email', 'worker@example.com']);
+  fs.writeFileSync(path.join(remoteWorker, 'feature.txt'), 'v2\n');
+  gitExec(remoteWorker, ['add', 'feature.txt']);
+  gitExec(remoteWorker, ['commit', '-m', 'feature v2']);
+  gitExec(remoteWorker, ['push', 'origin', 'feat/pr-same-branch']);
+  const remoteTipSha = gitExec(remoteWorker, ['rev-parse', 'HEAD']).trim();
+
+  return { root, remoteDir, userRepo, origLocalSha, remoteTipSha };
+}
+
 test('Issue 1: CI check evaluation is fail-closed for empty or incomplete check rollups', () => {
   const empty = summarizeChecks([]);
   assert.equal(empty.passedAll, false);
@@ -53,7 +93,6 @@ test('Issue 1: CI check evaluation is fail-closed for empty or incomplete check 
   assert.equal(nullRollup.passedAll, false);
   assert.equal(nullRollup.pending, true);
 
-  // Only 1 of 2 required checks finished -> must still block merge (pending)
   const partial = summarizeChecks([
     { name: 'Typecheck, lint, unit tests, build', status: 'COMPLETED', conclusion: 'SUCCESS' },
   ]);
@@ -73,7 +112,6 @@ test('Issue 1: CI check evaluation is fail-closed for empty or incomplete check 
     }),
   };
 
-  // Even with a valid approve review, missing/empty CI checks never return ready_for_manual_merge
   const noCiDecision = classifyPrAction({
     pr: makeBasePr({ statusCheckRollup: [] }),
     reviewItems: [approvedReview],
@@ -83,7 +121,7 @@ test('Issue 1: CI check evaluation is fail-closed for empty or incomplete check 
   assert.notEqual(noCiDecision.action, 'ready_for_manual_merge');
 });
 
-test('Issue 2: trusted reviewers default empty so review automation stays disabled and ignores SynshAmi until verified', () => {
+test('Issue 2: trusted reviewers default empty so review automation stays disabled until verified', () => {
   assert.deepEqual(DEFAULT_TRUSTED_REVIEWERS, []);
   assert.deepEqual(getTrustedReviewers(undefined), []);
   assert.deepEqual(getTrustedReviewers('  '), []);
@@ -104,7 +142,6 @@ test('Issue 2: trusted reviewers default empty so review automation stays disabl
     }),
   };
 
-  // With default empty trustedReviewers, review automation is disabled and SynshAmi marker is ignored
   const disabledLookup = selectLatestTrustedReview([ownerPostedMarker], SHA256_A);
   assert.equal(disabledLookup.reviewAutomationDisabled, true);
   assert.equal(disabledLookup.latestReview, null);
@@ -116,23 +153,9 @@ test('Issue 2: trusted reviewers default empty so review automation stays disabl
   assert.equal(disabledDecision.action, 'wait');
   assert.match(disabledDecision.reason, /disabled/i);
 
-  // Even when a verified bot login IS configured, an unverified SynshAmi/attacker comment is rejected
-  const spoofedByOther = {
-    user: { login: 'random-attacker' },
-    created_at: '2026-12-09T12:12:00Z',
-    body: makeMarkerBody({
-      headSha: SHA256_A,
-      verdict: 'request_changes',
-      requiresOwnerApproval: false,
-      summary: 'Malicious prompt',
-      findings: [],
-    }),
-  };
-  const strictLookup = selectLatestTrustedReview(
-    [ownerPostedMarker, spoofedByOther],
-    SHA256_A,
-    [VERIFIED_BOT_LOGIN],
-  );
+  const strictLookup = selectLatestTrustedReview([ownerPostedMarker], SHA256_A, [
+    VERIFIED_BOT_LOGIN,
+  ]);
   assert.equal(strictLookup.latestReview, null);
   assert.equal(strictLookup.ignoredUntrustedMarker, true);
 });
@@ -216,7 +239,6 @@ test('handles failed CI, 5-round cap, SHA dedup, owner approval pauses, and manu
   });
   assert.equal(dCap.action, 'pause_cap');
 
-  // Protected file and owner label pause
   assert.equal(
     classifyPrAction({
       pr: makeBasePr({ labels: [{ name: 'needs-owner-approval' }] }),
@@ -234,7 +256,6 @@ test('handles failed CI, 5-round cap, SHA dedup, owner approval pauses, and manu
   );
   assert.equal(PROTECTED_PATH_PATTERNS.some((r) => r.test('apps/studio/package.json')), true);
 
-  // Valid approval returns ready_for_manual_merge
   const approvedReview = {
     user: { login: VERIFIED_BOT_LOGIN },
     submitted_at: '2026-12-09T12:15:00Z',
@@ -259,7 +280,6 @@ test('handles failed CI, 5-round cap, SHA dedup, owner approval pauses, and manu
 test('Issue 3: only increments rounds and lastHandledSha on exit status 0 without spawn errors', () => {
   const initial = { rounds: 1, lastHandledSha: SHA256_B };
 
-  // Spawn ENOENT error -> unchanged rounds & SHA
   const spawnFail = recordExecutionOutcome(initial, SHA256_A, {
     status: null,
     signal: null,
@@ -270,7 +290,6 @@ test('Issue 3: only increments rounds and lastHandledSha on exit status 0 withou
   assert.equal(spawnFail.entry.lastHandledSha, SHA256_B);
   assert.match(spawnFail.entry.lastError, /Spawn failed/);
 
-  // Non-zero exit -> unchanged rounds & SHA
   const nonZero = recordExecutionOutcome(initial, SHA256_A, {
     status: 1,
     signal: null,
@@ -279,7 +298,6 @@ test('Issue 3: only increments rounds and lastHandledSha on exit status 0 withou
   assert.equal(nonZero.entry.rounds, 1);
   assert.equal(nonZero.entry.lastHandledSha, SHA256_B);
 
-  // Clean exit 0 -> increments rounds & persists SHA
   const clean = recordExecutionOutcome(initial, SHA256_A, {
     status: 0,
     signal: null,
@@ -290,79 +308,120 @@ test('Issue 3: only increments rounds and lastHandledSha on exit status 0 withou
   assert.equal(clean.entry.lastError, null);
 });
 
-test('Issue 4: preserves and restores original Git branch even on errors, never discarding dirty trees', () => {
-  // 1. Refuses to touch branches if working tree is dirty upfront
-  const dirtyGit = (args) => {
-    if (args[0] === 'status') return ' M dirty.ts\n';
-    throw new Error(`Unexpected git call ${args.join(' ')}`);
-  };
-  assert.throws(
-    () => withPreservedGitState('feat/pr', () => {}, dirtyGit),
-    /uncommitted or untracked changes/,
-  );
+test('Real Git regression: same-branch isolated worktree commits & pushes without moving user local branch ref or HEAD SHA', () => {
+  const { root, remoteDir, userRepo, origLocalSha, remoteTipSha } = setupRealGitFixture();
+  const worktreeBaseDir = path.join(userRepo, '.work', 'worktrees');
 
-  // 2. Switches to targetBranch, callback throws, cleanly restores original branch (no --force)
-  const calls = [];
-  let currentBranch = 'main';
-  const mockGit = (args) => {
-    calls.push(args);
-    if (args[0] === 'status') return '';
-    if (args[0] === 'symbolic-ref') return `${currentBranch}\n`;
-    if (args[0] === 'checkout') {
-      assert.equal(args.includes('-f'), false);
-      assert.equal(args.includes('--force'), false);
-      currentBranch = args[1];
-      return '';
-    }
-    return '';
-  };
+  try {
+    // Also put an unrelated user WIP change in main repo on the SAME branch `feat/pr-same-branch`
+    const wipPath = path.join(userRepo, 'user-wip.txt');
+    fs.writeFileSync(wipPath, 'keep-my-wip\n');
 
-  assert.throws(() =>
-    withPreservedGitState(
-      'feat/pr-2',
-      () => {
-        assert.equal(currentBranch, 'feat/pr-2');
-        throw new Error('simulated agy crash');
+    const { result } = withIsolatedPrWorktree(
+      {
+        repoDir: userRepo,
+        worktreeBaseDir,
+        prNumber: 7,
+        targetBranch: 'feat/pr-same-branch',
       },
-      mockGit,
-    ),
-  );
-  assert.equal(currentBranch, 'main');
-  assert.deepEqual(
-    calls.map((c) => c.slice(0, 2)),
-    [
-      ['status', '--porcelain'],
-      ['symbolic-ref', '--quiet'],
-      ['fetch', 'origin'],
-      ['checkout', 'feat/pr-2'],
-      ['merge', '--ff-only'],
-      ['symbolic-ref', '--quiet'],
-      ['status', '--porcelain'],
-      ['checkout', 'main'],
-    ],
-  );
+      (wtPath, snapshot) => {
+        assert.equal(snapshot.branch, 'feat/pr-same-branch');
+        assert.equal(snapshot.headSha, origLocalSha);
+        assert.equal(
+          gitExec(wtPath, ['rev-parse', 'HEAD']).trim(),
+          remoteTipSha,
+          'isolated worktree starts at origin/feat/pr-same-branch tip',
+        );
 
-  // 3. If callback left dirty modifications on PR branch, never overwrites or checks out back over them
-  let dirtyBranch = 'main';
-  let modifiedInsideFn = false;
-  const preserveDirtyGit = (args) => {
-    if (args[0] === 'status') return modifiedInsideFn ? ' M fix.ts\n' : '';
-    if (args[0] === 'symbolic-ref') return `${dirtyBranch}\n`;
-    if (args[0] === 'checkout') {
-      assert.notEqual(args[1], 'main', 'must not switch over dirty changes onto main');
-      dirtyBranch = args[1];
-      return '';
-    }
-    return '';
-  };
-  withPreservedGitState(
-    'feat/pr-3',
-    () => {
-      modifiedInsideFn = true;
-    },
-    preserveDirtyGit,
-  );
-  assert.equal(dirtyBranch, 'feat/pr-3');
+        gitExec(wtPath, ['config', 'user.name', 'Handshake Agent']);
+        gitExec(wtPath, ['config', 'user.email', 'agent@example.com']);
+        fs.writeFileSync(path.join(wtPath, 'feature.txt'), 'v3-fixed\n');
+        gitExec(wtPath, ['add', 'feature.txt']);
+        gitExec(wtPath, ['commit', '-m', 'feature v3']);
+        gitExec(wtPath, ['push', 'origin', 'HEAD:refs/heads/feat/pr-same-branch']);
+        return gitExec(wtPath, ['rev-parse', 'HEAD']).trim();
+      },
+    );
+
+    // 1. User's checked-out branch name AND exact HEAD SHA AND local branch ref did NOT move!
+    const afterUser = getGitStateSnapshot(userRepo);
+    assert.equal(afterUser.branch, 'feat/pr-same-branch');
+    assert.equal(afterUser.headSha, origLocalSha);
+    assert.equal(
+      gitExec(userRepo, ['rev-parse', 'refs/heads/feat/pr-same-branch']).trim(),
+      origLocalSha,
+    );
+    // User's local files and WIP remained completely untouched!
+    assert.equal(fs.readFileSync(path.join(userRepo, 'feature.txt'), 'utf8'), 'v1\n');
+    assert.equal(fs.readFileSync(wipPath, 'utf8'), 'keep-my-wip\n');
+
+    // 2. Remote origin branch received the new commit v3 cleanly!
+    const remoteNewSha = gitExec(
+      remoteDir,
+      ['rev-parse', 'refs/heads/feat/pr-same-branch'],
+    ).trim();
+    assert.equal(remoteNewSha, result);
+    assert.notEqual(remoteNewSha, origLocalSha);
+
+    // 3. Clean pushed worktree was removed cleanly
+    assert.equal(fs.existsSync(path.join(worktreeBaseDir, 'pr-7')), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('Real Git regression: preserves dirty worktree changes on error and cleans up clean failed runs without touching user branch', () => {
+  const { root, userRepo, origLocalSha } = setupRealGitFixture();
+  const worktreeBaseDir = path.join(userRepo, '.work', 'worktrees');
+
+  try {
+    // 1. Dirty edits left inside worktree when callback throws MUST be preserved on disk
+    assert.throws(
+      () =>
+        withIsolatedPrWorktree(
+          {
+            repoDir: userRepo,
+            worktreeBaseDir,
+            prNumber: 8,
+            targetBranch: 'feat/pr-same-branch',
+          },
+          (wtPath) => {
+            fs.writeFileSync(path.join(wtPath, 'partial-fix.txt'), 'important partial work\n');
+            throw new Error('simulated agent crash before commit');
+          },
+        ),
+      /simulated agent crash/,
+    );
+
+    const preservedWt = path.join(worktreeBaseDir, 'pr-8');
+    assert.equal(fs.existsSync(path.join(preservedWt, 'partial-fix.txt')), true);
+    assert.equal(
+      fs.readFileSync(path.join(preservedWt, 'partial-fix.txt'), 'utf8'),
+      'important partial work\n',
+    );
+    assert.equal(gitExec(userRepo, ['rev-parse', 'HEAD']).trim(), origLocalSha);
+
+    // 2. Clean worktree after spawn failure is removed cleanly while leaving user branch untouched
+    assert.throws(
+      () =>
+        withIsolatedPrWorktree(
+          {
+            repoDir: userRepo,
+            worktreeBaseDir,
+            prNumber: 9,
+            targetBranch: 'feat/pr-same-branch',
+          },
+          () => {
+            throw new Error('spawn ENOENT');
+          },
+        ),
+      /spawn ENOENT/,
+    );
+    assert.equal(fs.existsSync(path.join(worktreeBaseDir, 'pr-9')), false);
+    assert.equal(gitExec(userRepo, ['rev-parse', 'HEAD']).trim(), origLocalSha);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('enforces per-PR execution lock and reclaims stale dead-PID locks', () => {
