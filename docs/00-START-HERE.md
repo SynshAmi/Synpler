@@ -47,6 +47,7 @@ If two documents conflict: `01-PRODUCT.md` wins on behaviour, `02-ARCHITECTURE.m
 5. **Keep `06-STATUS.md` current** at the end of every working session and milestone.
 6. **Audio content rules:** never commit copyrighted audio (fixtures are generated); no DRM circumvention; capture only via Chrome's `tabCapture` API.
 7. **Build order:** follow `03-IMPLEMENTATION-PLAN.md`. Run the spikes first.
+8. **GitHub as shared source of truth:** Never push directly to `main`. Implement work on feature branches and open PRs. Update relevant docs (`05-DECISIONS.md`, `06-STATUS.md`, etc.) in the same work cycle and push alongside code changes, including relevant test commands and evidence in every PR description.
 
 ## Definition of done (whole project)
 

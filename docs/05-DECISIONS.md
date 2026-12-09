@@ -99,6 +99,24 @@ Decision: Make `toneCtx` optional in `createMasterChain` so native offline rende
 Alternatives considered: Routing `renderSinglePadOffline` through `Tone.Offline` (adds unnecessary wrapper overhead per pad in batch ZIP exports).
 Consequences / trade-offs: 16-pad bank ZIP export completes smoothly in `< 2 s`; rendered pad endpoints stay below `-60 dBFS` with zero step discontinuity.
 
+### D-046 — GitHub as shared source of truth and PR-only workflow
+2026-12-09 · Accepted · Handshake
+Context: Antigravity runs locally while an independent ChatGPT reviewer inspects the GitHub repository state and pull requests.
+Decision: Never push directly to `main`. All meaningful implementation, architecture, decision, milestone, or status updates must land on feature branches via pull requests, keeping `docs/05-DECISIONS.md` and `docs/06-STATUS.md` synchronized in the same commit cycle and recording test evidence in PR descriptions.
+Alternatives considered: Periodic doc batch commits (rejected because reviewer context on GitHub goes stale between PRs).
+Consequences / trade-offs: GitHub always reflects current architecture, decisions, and verified status for both agents and the owner.
+
+### D-047 — Automated Antigravity ↔ ChatGPT PR handshake architecture
+2026-12-09 · Proposed · H0–H3
+Context: GitHub repo `SynshAmi/Synpler` is public and uses `object-format=sha256` (64-char commit SHAs). Antigravity has local `agy.exe` headless CLI (`--print`) with no inbound cloud webhook receiver.
+Decision:
+1. Run CI (`ci.yml`: `pnpm check`, `pnpm build`, `ruff`, fast ML `pytest`) and an independent OpenAI Responses API reviewer (`ai-review.yml` + `.github/scripts/ai-review.mjs`) in GitHub Actions strictly guarded to internal non-fork PRs authored by `SynshAmi`.
+2. Enforce a structured JSON review schema (`approve` vs `request_changes`, `docs_in_sync`, `requires_owner_approval`) driving a `chatgpt-review` Check Run and `<!-- synpler-chatgpt-review:v1 ... -->` comment marker.
+3. Run an outbound polling script locally on Windows (`tools/handshake/watch.mjs`) via `gh` CLI that invokes `agy.exe --print --mode accept-edits` when actionable findings/CI failures appear, capped at `MAX_ROUNDS=5`, skipping any PR labeled `needs-owner-approval`.
+4. Local Chrome Playwright (`tests/browser/`) and RTX 4050 Demucs suites remain local pre-push gates since hosted GitHub runners lack local GPU/hardware.
+Alternatives considered: Native Codex GitHub App prose reviews (unverified on SHA-256 repos and lacks deterministic machine-readable status gates) or exposing local webhooks via public tunnels (unnecessary attack surface).
+Consequences / trade-offs: Requires `gh auth login`, a `main` branch Ruleset, and an `OPENAI_API_KEY` GitHub Actions secret; zero idle LLM cost and strict protection against fork secret/prompt-injection abuse.
+
 ---
 
 ## 2. Assumptions register

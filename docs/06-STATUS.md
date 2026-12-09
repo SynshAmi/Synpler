@@ -46,3 +46,13 @@ Maintained by Antigravity. Update at the end of every working session and milest
 | Date | Milestone | Checklist items passed / total | Failures and follow-ups |
 |---|---|---|---|
 | | | | |
+
+## Automation & Handshake (H0–H4)
+
+| ID | Milestone | State | Summary / Evidence | Next / Blocker |
+|---|---|---|---|---|
+| H0 | Tooling & branch rules | In progress | `gh` CLI (`2.106.1`) & `agy.exe` (`1.5.26`) installed; docs & rules (`D-046`, `D-047`) committed on `feat/handshake-automation`. | Pending `gh auth login`, GitHub `main` Ruleset, and `OPENAI_API_KEY` secret. |
+| H1 | CI workflow | Implemented (branch) | `.github/workflows/ci.yml` (`pnpm check`, `pnpm build`, `ruff`, fast ML `pytest`, non-fork author guard). | Pending push & green check on first PR. |
+| H2 | ChatGPT PR reviewer | Implemented (branch) | `.github/workflows/ai-review.yml` + `.github/scripts/ai-review.mjs` (OpenAI Responses API structured review, `chatgpt-review` check run, `needs-owner-approval` labeler). | Pending `OPENAI_API_KEY` GitHub secret. |
+| H3 | Local Windows orchestrator | Implemented (branch) | `tools/handshake/{lib.mjs,watch.mjs}` + unit tests (`handshake.test.ts` validating SHA-256 hashes, review markers, round caps, protected paths). | Pending live end-to-end test in H4. |
+| H4 | End-to-end handshake dry run | Not started | Full PR → review → Antigravity auto-fix → approval → merge dry run. | Awaits H0 credentials/secrets. |
