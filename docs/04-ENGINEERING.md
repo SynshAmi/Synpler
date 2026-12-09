@@ -171,6 +171,15 @@ Chrome → `chrome://extensions` → Developer mode → **Load unpacked** → `a
 
 Demucs downloads model weights on first use into the Torch hub cache (`TORCH_HOME`). The first separation therefore takes longer and needs internet once; afterwards it works offline.
 
+### 6.5 CI Workflow
+
+GitHub Actions (`.github/workflows/ci.yml`) runs two automated checks on pushes to `main` and same-repository pull requests authored by `SynshAmi` (using `actions/checkout@v7` for SHA-256 repository support):
+
+- **`js-checks` (`Typecheck, lint, unit tests, build`):** `pnpm install --frozen-lockfile`, `pnpm check`, and `pnpm build`.
+- **`ml-fast` (`Python ML lint & fast API tests`):** installs lightweight ML/API dependencies and runs `ruff check services/ml` and `pytest services/ml/tests -m "not slow"`.
+
+Browser Playwright specs (`pnpm test:browser`) and full Demucs GPU benchmarks (`pytest -m slow`) remain local verification steps.
+
 ---
 
 ## 7. Deployment

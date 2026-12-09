@@ -1,0 +1,58 @@
+name: ci
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  js-checks:
+    name: Typecheck, lint, unit tests, build
+    timeout-minutes: 15
+    if: >-
+      github.event_name == 'push' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login == 'SynshAmi')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm build
+
+  ml-fast:
+    name: Python ML lint & fast API tests
+    timeout-minutes: 10
+    if: >-
+      github.event_name == 'push' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login == 'SynshAmi')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install fast ML lint & API test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install --no-deps -e services/ml
+          pip install "fastapi>=0.115.0,<1.0" "uvicorn[standard]>=0.34.0,<1.0" "python-multipart>=0.0.20,<1.0" "numpy>=1.26.0,<3.0" "soundfile>=0.12.1,<1.0" "psutil>=6.0.0,<8.0" "pydantic-settings>=2.7.0,<3.0" "pytest>=8.3.0" "httpx>=0.28.0" "ruff>=0.9.0"
+      - run: ruff check services/ml
+      - run: pytest services/ml/tests -m "not slow"

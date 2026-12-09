@@ -37,9 +37,14 @@ def worker_loop(task_queue: Queue[Any], event_queue: Queue[Any], cfg: dict[str, 
         stems_dir = Path(str(task["stemsDir"]))
         model_name = str(task["model"])
 
-        def emit_progress(frac: float, stage: str) -> None:
+        def emit_progress(frac: float, stage: str, active_job_id: str = job_id) -> None:
             event_queue.put(
-                {"type": "progress", "jobId": job_id, "progress": round(frac, 3), "stage": stage}
+                {
+                    "type": "progress",
+                    "jobId": active_job_id,
+                    "progress": round(frac, 3),
+                    "stage": stage,
+                }
             )
 
         try:

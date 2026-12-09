@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import io
-from pathlib import Path
 import time
+from pathlib import Path
 
-from fastapi.testclient import TestClient
 import numpy as np
 import pytest
 import soundfile as sf
+from fastapi.testclient import TestClient
 
 from synpler_ml import main
 from synpler_ml.config import Settings

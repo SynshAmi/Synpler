@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import io
-from pathlib import Path
 import time
+from pathlib import Path
 
-from fastapi.testclient import TestClient
 import numpy as np
 import pytest
 import soundfile as sf
+from fastapi.testclient import TestClient
 
 from synpler_ml import main
 from synpler_ml.config import Settings
@@ -119,9 +119,21 @@ def test_cancel_and_queue_full(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
     with TestClient(main.app) as client:
         wav = make_wav_bytes(0.5)
-        r1 = client.post("/jobs", files={"file": ("a.wav", wav, "audio/wav")}, data={"model": "htdemucs"})
-        r2 = client.post("/jobs", files={"file": ("b.wav", wav, "audio/wav")}, data={"model": "htdemucs"})
-        r3 = client.post("/jobs", files={"file": ("c.wav", wav, "audio/wav")}, data={"model": "htdemucs"})
+        r1 = client.post(
+            "/jobs",
+            files={"file": ("a.wav", wav, "audio/wav")},
+            data={"model": "htdemucs"},
+        )
+        r2 = client.post(
+            "/jobs",
+            files={"file": ("b.wav", wav, "audio/wav")},
+            data={"model": "htdemucs"},
+        )
+        r3 = client.post(
+            "/jobs",
+            files={"file": ("c.wav", wav, "audio/wav")},
+            data={"model": "htdemucs"},
+        )
         assert r1.status_code == 202
         assert r2.status_code == 202
         assert r3.status_code == 429
@@ -144,7 +156,11 @@ def test_oom_failure_propagates_code(tmp_path: Path, monkeypatch: pytest.MonkeyP
 
     with TestClient(main.app) as client:
         wav = make_wav_bytes(0.5)
-        r = client.post("/jobs", files={"file": ("a.wav", wav, "audio/wav")}, data={"model": "htdemucs"})
+        r = client.post(
+            "/jobs",
+            files={"file": ("a.wav", wav, "audio/wav")},
+            data={"model": "htdemucs"},
+        )
         jid = r.json()["jobId"]
         payload = {}
         for _ in range(80):

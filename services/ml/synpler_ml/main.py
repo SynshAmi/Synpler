@@ -27,6 +27,9 @@ def get_manager() -> JobManager:
     return job_manager
 
 
+ManagerDep = Annotated[JobManager, Depends(get_manager)]
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     mgr = get_manager()
@@ -57,7 +60,7 @@ def verify_token(authorization: Annotated[str | None, Header()] = None) -> None:
 
 
 @app.get("/health")
-def health(mgr: JobManager = Depends(get_manager)) -> dict[str, object]:
+def health(mgr: ManagerDep) -> dict[str, object]:
     payload: dict[str, object] = {
         "status": "ok",
         "version": __version__,
@@ -83,8 +86,8 @@ def health(mgr: JobManager = Depends(get_manager)) -> dict[str, object]:
 @app.post("/jobs", status_code=202, dependencies=[Depends(verify_token)])
 async def create_job(
     file: Annotated[UploadFile, File()],
+    mgr: ManagerDep,
     model: Annotated[str, Form()] = settings.default_model,
-    mgr: JobManager = Depends(get_manager),
 ) -> JSONResponse:
     if model not in MODEL_STEMS:
         return JSONResponse(
@@ -96,7 +99,10 @@ async def create_job(
     if len(mgr.queue) >= settings.max_queue or active_and_queued >= settings.max_queue + 1:
         return JSONResponse(
             status_code=429,
-            content={"code": "QUEUE_FULL", "message": "Separation queue is full. Please retry shortly."},
+            content={
+                "code": "QUEUE_FULL",
+                "message": "Separation queue is full. Please retry shortly.",
+            },
         )
 
     job_id = uuid4().hex[:12]
@@ -141,7 +147,7 @@ async def create_job(
 
 
 @app.get("/jobs/{job_id}", dependencies=[Depends(verify_token)])
-def get_job(job_id: str, mgr: JobManager = Depends(get_manager)) -> JSONResponse:
+def get_job(job_id: str, mgr: ManagerDep) -> JSONResponse:
     rec = mgr.jobs.get(job_id)
     if not rec:
         return JSONResponse(
@@ -170,7 +176,7 @@ def get_job(job_id: str, mgr: JobManager = Depends(get_manager)) -> JSONResponse
 def download_stem(
     job_id: str,
     stem_name: str,
-    mgr: JobManager = Depends(get_manager),
+    mgr: ManagerDep,
 ) -> Response:
     rec = mgr.jobs.get(job_id)
     if not rec or rec.status != "done":
@@ -182,7 +188,7 @@ def download_stem(
 
 
 @app.delete("/jobs/{job_id}", status_code=204, dependencies=[Depends(verify_token)])
-def delete_job(job_id: str, mgr: JobManager = Depends(get_manager)) -> Response:
+def delete_job(job_id: str, mgr: ManagerDep) -> Response:
     existed = mgr.cancel_or_delete(job_id)
     if not existed:
         return Response(status_code=404)

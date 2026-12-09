@@ -1,6 +1,7 @@
 """Generate synthetic 3.5-min and 10-min 44.1 kHz stereo mixes for Spike S3 GPU benchmarking."""
 
 from pathlib import Path
+
 import numpy as np
 import soundfile as sf
 
