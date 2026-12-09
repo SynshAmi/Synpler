@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "Synpler",
+  "version": "0.1.0",
+  "description": "Capture browser tab audio into Synpler Studio",
+  "permissions": ["tabCapture", "activeTab", "storage"],
+  "host_permissions": ["__STUDIO_HOST_PERMISSIONS__"],
+  "action": {
+    "default_title": "Synpler Capture",
+    "default_popup": "popup.html"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": ["__STUDIO_CONTENT_MATCHES__"],
+      "js": ["content.js"],
+      "run_at": "document_start"
+    }
+  ]
+}

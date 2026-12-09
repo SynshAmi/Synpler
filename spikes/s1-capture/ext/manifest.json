@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "Synpler S1 Spike",
+  "version": "0.1.0",
+  "permissions": ["tabCapture", "activeTab", "storage"],
+  "host_permissions": [
+    "http://localhost:5173/*",
+    "https://localhost:5173/*",
+    "http://localhost:5174/*"
+  ],
+  "action": {
+    "default_title": "Synpler S1 Spike",
+    "default_popup": "popup.html"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://localhost:5173/*",
+        "https://localhost:5173/*",
+        "http://localhost:5174/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_start"
+    }
+  ]
+}

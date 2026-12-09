@@ -1,0 +1,21 @@
+Synpler Third-Party Notices
+
+Synpler bundles or integrates the following third-party software and assets:
+
+- Essentia.js — AGPL-3.0 (https://github.com/MTG/essentia.js)
+- Tone.js — MIT
+- wavesurfer.js — BSD-3-Clause
+- @spotify/basic-pitch & @tensorflow/tfjs — Apache-2.0
+- signalsmith-stretch — MIT
+- @tonejs/midi — MIT
+- lamejs — LGPL-3.0
+- fflate — MIT
+- idb — ISC
+- comlink — Apache-2.0
+- zod — MIT
+- nanoid — MIT
+- @radix-ui/* — MIT
+- zustand, immer, react, react-dom — MIT
+- Demucs — MIT
+- FastAPI, Uvicorn, PyTorch, torchaudio, NumPy, SoundFile, psutil — MIT / BSD-style / Apache-2.0
+- Salamander Grand Piano samples (subset, bundled in M8) — Alexander Holm, CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/)

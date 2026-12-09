@@ -1,0 +1,133 @@
+import { useEffect, useState } from 'react';
+import { onSamplerSoundingChange } from '../../audio/engine/sampler-engine.js';
+import { PAD_BANKS, type PadId } from '../../state/schema.js';
+import { useStudioStore } from '../../state/store.js';
+import { PadEditorPanel } from './PadEditorPanel.js';
+import { PadGridPanel } from './PadGridPanel.js';
+import { PatternPanel } from './PatternPanel.js';
+import { SourceSliceView } from './SourceSliceView.js';
+import { performPadDown, performPadUp } from './sampler-actions.js';
+
+const KEY_CODE_TO_PAD_INDEX: Record<string, number> = {
+  Digit1: 0,
+  Digit2: 1,
+  Digit3: 2,
+  Digit4: 3,
+  KeyQ: 4,
+  KeyW: 5,
+  KeyE: 6,
+  KeyR: 7,
+  KeyA: 8,
+  KeyS: 9,
+  KeyD: 10,
+  KeyF: 11,
+  KeyZ: 12,
+  KeyX: 13,
+  KeyC: 14,
+  KeyV: 15,
+};
+
+function isEditable(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
+
+export function SamplerView() {
+  const project = useStudioStore((s) => s.project);
+  const ui = useStudioStore((s) => s.ui);
+  const setUi = useStudioStore((s) => s.setUi);
+
+  const [selectedSliceId, setSelectedSliceId] = useState<string | null>(null);
+  const [soundingPads, setSoundingPads] = useState<Set<PadId>>(() => new Set());
+
+  const sourceAsset = project.sampler.sourceAssetId
+    ? project.assets[project.sampler.sourceAssetId]
+    : undefined;
+  const slices = sourceAsset ? project.sampler.slicesByAsset[sourceAsset.id] ?? [] : [];
+
+  useEffect(() => {
+    return onSamplerSoundingChange((next) => setSoundingPads(new Set(next)));
+  }, []);
+
+  // Keyboard mapping for physical keys 1234/QWER/ASDF/ZXCV + [/] bank switch
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isEditable(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.repeat) return;
+
+      if (e.code === 'BracketLeft' || e.code === 'BracketRight') {
+        e.preventDefault();
+        const bank = useStudioStore.getState().ui.samplerActiveBank;
+        const idx = PAD_BANKS.indexOf(bank);
+        const nextIdx =
+          e.code === 'BracketLeft'
+            ? (idx - 1 + PAD_BANKS.length) % PAD_BANKS.length
+            : (idx + 1) % PAD_BANKS.length;
+        setUi({ samplerActiveBank: PAD_BANKS[nextIdx]! });
+        return;
+      }
+
+      const padOffset = KEY_CODE_TO_PAD_INDEX[e.code];
+      if (padOffset !== undefined) {
+        e.preventDefault();
+        const bank = useStudioStore.getState().ui.samplerActiveBank;
+        const padId = `${bank}${padOffset + 1}` as PadId;
+        setUi({ samplerSelectedPadId: padId });
+        void performPadDown(padId);
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      const padOffset = KEY_CODE_TO_PAD_INDEX[e.code];
+      if (padOffset !== undefined) {
+        const bank = useStudioStore.getState().ui.samplerActiveBank;
+        const padId = `${bank}${padOffset + 1}` as PadId;
+        performPadUp(padId);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [setUi]);
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }} data-testid="sampler-view">
+      <SourceSliceView
+        projectId={project.id}
+        sourceAsset={sourceAsset}
+        slices={slices}
+        snapToZero={project.sampler.snapToZero}
+        activeBank={ui.samplerActiveBank}
+        selectedPadId={ui.samplerSelectedPadId}
+        selectedSliceId={selectedSliceId}
+        onSelectSlice={setSelectedSliceId}
+      />
+
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'minmax(340px, 1fr) minmax(360px, 1.15fr)',
+          gap: 14,
+          alignItems: 'start',
+        }}
+      >
+        <PadGridPanel
+          activeBank={ui.samplerActiveBank}
+          selectedPadId={ui.samplerSelectedPadId}
+          soundingPads={soundingPads}
+          onSelectBank={(bank) => setUi({ samplerActiveBank: bank })}
+          onSelectPad={(padId) => setUi({ samplerSelectedPadId: padId })}
+        />
+
+        <PadEditorPanel padId={ui.samplerSelectedPadId} />
+      </div>
+
+      <PatternPanel />
+    </div>
+  );
+}

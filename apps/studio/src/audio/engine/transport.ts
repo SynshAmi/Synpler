@@ -1,0 +1,507 @@
+import type { Asset } from '../../state/schema.js';
+import { useStudioStore } from '../../state/store.js';
+import { loadSettings } from '../../storage/settings.js';
+import { beatsToSec, secToBeats } from '../dsp/time.js';
+import { bufferCache, buildBufferLookupForProject } from './buffer-cache.js';
+import { ensureAudioContextRunning, getAudioContext, getToneContext } from './context.js';
+import { buildDawGraph, scheduleDaw, type DawGraph, type ScheduledSourceHandle } from './graph.js';
+import { LabPlayer } from './lab-player.js';
+import { createMasterChain, type MasterChainNodes } from './master.js';
+import { triggerMetronomeClick } from './metronome.js';
+import { stopAllSamplerVoices } from './sampler-engine.js';
+import { samplerTransport } from './sampler-transport.js';
+import { sequencerTransport } from './sequencer-transport.js';
+import { midiTransport } from './midi-transport.js';
+
+const LOOKAHEAD_SEC = 2.0;
+const REFRESH_MS = 250;
+
+class TransportEngine {
+  private moduleMaster: MasterChainNodes | null = null;
+  private previewSource: AudioBufferSourceNode | null = null;
+  private labPlayer = new LabPlayer();
+
+  private dawGraph: DawGraph | null = null;
+  private activeHandles: ScheduledSourceHandle[] = [];
+  private schedulerTimer: ReturnType<typeof setInterval> | null = null;
+  private rafId: number | null = null;
+
+  private playOriginBeat = 0;
+  private anchorCtxTime = 0;
+  private anchorBeat = 0;
+  private scheduledUntilBeat = 0;
+  private lastMetronomeBeat = -1;
+  private isPlaying = false;
+
+  // Test-only master tap for playback/export parity tests (04-ENGINEERING.md §5.3)
+  private tapNode: AudioWorkletNode | null = null;
+  private tapLeft: Float32Array[] = [];
+  private tapRight: Float32Array[] = [];
+  private tapStopResolve: (() => void) | null = null;
+
+  private tapPendingStart = false;
+
+  async resetForTest(): Promise<void> {
+    this.pause();
+    this.labPlayer.stop(0);
+    samplerTransport.stop();
+    sequencerTransport.stop();
+    midiTransport.stop();
+    stopAllSamplerVoices(0);
+    this.seek(0);
+    this.stopPreview();
+    if (this.moduleMaster) {
+      this.moduleMaster.dispose();
+      this.moduleMaster = null;
+    }
+    this.tapNode?.disconnect();
+    this.tapNode = null;
+    this.tapPendingStart = false;
+  }
+
+  private async ensureTapNode(ctx: AudioContext): Promise<AudioNode> {
+    const testHook = (window as unknown as Record<string, unknown>)['__SYNPLER_TEST__'];
+    if (!testHook) return ctx.destination;
+
+    if (!this.tapNode) {
+      await ctx.audioWorklet.addModule('/worklets/tap.worklet.js');
+      this.tapNode = new AudioWorkletNode(ctx, 'synpler-tap-processor');
+      const muteSink = ctx.createGain();
+      muteSink.gain.value = 0;
+      this.tapNode.connect(muteSink);
+      muteSink.connect(ctx.destination);
+      this.tapNode.port.onmessage = (e) => {
+        if (e.data.type === 'block') {
+          this.tapLeft.push(e.data.left);
+          this.tapRight.push(e.data.right);
+        } else if (e.data.type === 'stopped') {
+          this.tapStopResolve?.();
+          this.tapStopResolve = null;
+        }
+      };
+    }
+    return this.tapNode;
+  }
+
+  private flushTapStart(): void {
+    if (this.tapPendingStart && this.tapNode) {
+      this.tapPendingStart = false;
+      this.tapNode.port.postMessage('start');
+    }
+  }
+
+  startTestTap(): void {
+    this.tapLeft = [];
+    this.tapRight = [];
+    this.tapPendingStart = true;
+  }
+
+  async stopTestTap(): Promise<{ left: Float32Array; right: Float32Array; sampleRate: number }> {
+    const ctx = getAudioContext();
+    if (!this.tapNode) {
+      return { left: new Float32Array(0), right: new Float32Array(0), sampleRate: ctx.sampleRate };
+    }
+    await new Promise<void>((resolve) => {
+      this.tapStopResolve = resolve;
+      this.tapNode!.port.postMessage('stop');
+    });
+    const total = this.tapLeft.reduce((sum, c) => sum + c.length, 0);
+    const left = new Float32Array(total);
+    const right = new Float32Array(total);
+    let off = 0;
+    for (let i = 0; i < this.tapLeft.length; i++) {
+      left.set(this.tapLeft[i]!, off);
+      right.set(this.tapRight[i]!, off);
+      off += this.tapLeft[i]!.length;
+    }
+    return { left, right, sampleRate: ctx.sampleRate };
+  }
+
+  private async ensureModuleMaster(): Promise<MasterChainNodes> {
+    const ctx = await ensureAudioContextRunning();
+    const out = await this.ensureTapNode(ctx);
+    if (!this.moduleMaster) {
+      const masterDb = useStudioStore.getState().project.daw.masterGainDb;
+      this.moduleMaster = createMasterChain(ctx, getToneContext(), masterDb, out, {
+        withLiveBuses: true,
+      });
+    }
+    return this.moduleMaster;
+  }
+
+  async getModuleBuses(): Promise<{ moduleBus: GainNode; metronomeBus?: GainNode }> {
+    const master = await this.ensureModuleMaster();
+    this.flushTapStart();
+    return { moduleBus: master.moduleBus, metronomeBus: master.metronomeBus };
+  }
+
+  async previewAsset(projectId: string, asset: Asset): Promise<void> {
+    this.stopPreview();
+    const master = await this.ensureModuleMaster();
+    const ctx = getAudioContext();
+    const buf = await bufferCache.getBuffer(projectId, asset);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(master.moduleBus);
+    src.onended = () => {
+      if (this.previewSource === src) {
+        this.previewSource = null;
+        useStudioStore.getState().setUi({ previewAssetId: undefined });
+      }
+    };
+    this.previewSource = src;
+    useStudioStore.getState().setUi({ previewAssetId: asset.id });
+    src.start(ctx.currentTime);
+  }
+
+  stopPreview(): void {
+    if (this.previewSource) {
+      try {
+        this.previewSource.stop();
+      } catch {
+        // Ignore
+      }
+      this.previewSource.disconnect();
+      this.previewSource = null;
+    }
+    useStudioStore.getState().setUi({ previewAssetId: undefined });
+  }
+
+  async play(): Promise<void> {
+    if (this.isPlaying) return;
+    const store = useStudioStore.getState();
+    const { project, ui } = store;
+
+    const ctx = await ensureAudioContextRunning();
+    const out = await this.ensureTapNode(ctx);
+
+    // Pre-decode referenced buffers
+    const needed: Array<{ assetId: string; reverse: boolean }> = [];
+    const seen = new Set<string>();
+    for (const clip of Object.values(project.daw.clips)) {
+      const k = `${clip.assetId}:${clip.reverse}`;
+      if (!seen.has(k)) {
+        seen.add(k);
+        needed.push({ assetId: clip.assetId, reverse: clip.reverse });
+      }
+    }
+    bufferCache.pinAssets(project.id, needed.map((n) => n.assetId));
+    const lookup = await buildBufferLookupForProject(project.id, project.assets, needed);
+
+    this.cleanupDawGraph();
+    this.dawGraph = buildDawGraph(ctx, getToneContext(), project, out, {
+      withLiveBuses: true,
+    });
+
+    this.flushTapStart();
+    this.playOriginBeat = ui.transportBeat;
+    this.anchorBeat = ui.transportBeat;
+    this.anchorCtxTime = ctx.currentTime + 0.08;
+    this.scheduledUntilBeat = this.anchorBeat;
+    this.lastMetronomeBeat = Math.floor(this.anchorBeat) - 1;
+    this.isPlaying = true;
+    store.setUi({ transportPlaying: true });
+
+    const pump = () => {
+      if (!this.isPlaying || !this.dawGraph) return;
+      const curProject = useStudioStore.getState().project;
+      const curUi = useStudioStore.getState().ui;
+      const now = ctx.currentTime;
+      const elapsedBeats = secToBeats(Math.max(0, now - this.anchorCtxTime), curProject.bpm);
+      const currentBeat = this.anchorBeat + elapsedBeats;
+
+      const loopActive = curUi.loopEnabled && curProject.daw.loopRegion.enabled;
+      const loopStart = curProject.daw.loopRegion.startBeat;
+      const loopEnd = curProject.daw.loopRegion.endBeat;
+
+      const lookaheadBeats = secToBeats(LOOKAHEAD_SEC, curProject.bpm);
+      let windowEnd = currentBeat + lookaheadBeats;
+
+      if (loopActive && loopEnd > loopStart && currentBeat >= loopStart) {
+        if (this.scheduledUntilBeat < loopEnd && windowEnd >= loopEnd) {
+          this.scheduleWindow(lookup, this.scheduledUntilBeat, loopEnd, this.anchorCtxTime);
+          // Wrap anchor for next loop pass
+          const loopDurSec = beatsToSec(loopEnd - loopStart, curProject.bpm);
+          this.anchorCtxTime += beatsToSec(loopEnd - this.anchorBeat, curProject.bpm);
+          this.anchorBeat = loopStart;
+          this.scheduledUntilBeat = loopStart;
+          this.lastMetronomeBeat = Math.floor(loopStart) - 1;
+          windowEnd = loopStart + secToBeats(Math.max(0, now + LOOKAHEAD_SEC - this.anchorCtxTime), curProject.bpm);
+          void loopDurSec;
+        }
+      }
+
+      if (windowEnd > this.scheduledUntilBeat) {
+        this.scheduleWindow(lookup, this.scheduledUntilBeat, windowEnd, this.anchorCtxTime);
+        this.scheduledUntilBeat = windowEnd;
+      }
+    };
+
+    pump();
+    this.schedulerTimer = setInterval(pump, REFRESH_MS);
+
+    const tickUi = () => {
+      if (!this.isPlaying) return;
+      const curProject = useStudioStore.getState().project;
+      const now = ctx.currentTime;
+      const beat = Math.max(
+        this.anchorBeat,
+        this.anchorBeat + secToBeats(Math.max(0, now - this.anchorCtxTime), curProject.bpm),
+      );
+      useStudioStore.getState().setUi({ transportBeat: beat });
+      this.rafId = requestAnimationFrame(tickUi);
+    };
+    this.rafId = requestAnimationFrame(tickUi);
+  }
+
+  private scheduleWindow(
+    lookup: Awaited<ReturnType<typeof buildBufferLookupForProject>>,
+    fromBeat: number,
+    untilBeat: number,
+    anchorTime: number,
+  ): void {
+    if (!this.dawGraph || untilBeat <= fromBeat) return;
+    const project = useStudioStore.getState().project;
+    const ui = useStudioStore.getState().ui;
+    const startAt = anchorTime + beatsToSec(fromBeat - this.anchorBeat, project.bpm);
+    const handles = scheduleDaw(this.dawGraph, project, lookup, fromBeat, untilBeat, startAt);
+    this.activeHandles.push(...handles);
+
+    if (ui.metronomeEnabled && this.dawGraph.master.metronomeBus) {
+      const vol = loadSettings().metronomeVolume;
+      const firstWholeBeat = Math.ceil(fromBeat - 1e-6);
+      for (let b = firstWholeBeat; b < untilBeat; b++) {
+        if (b <= this.lastMetronomeBeat) continue;
+        this.lastMetronomeBeat = b;
+        const when = anchorTime + beatsToSec(b - this.anchorBeat, project.bpm);
+        triggerMetronomeClick(
+          this.dawGraph.rawCtx,
+          this.dawGraph.master.metronomeBus,
+          when,
+          b % 4 === 0,
+          vol,
+        );
+      }
+    }
+  }
+
+  pause(): void {
+    if (!this.isPlaying) return;
+    const ctx = getAudioContext();
+    const project = useStudioStore.getState().project;
+    const beat = Math.max(
+      0,
+      this.anchorBeat + secToBeats(Math.max(0, ctx.currentTime - this.anchorCtxTime), project.bpm),
+    );
+    this.stopTimersAndVoices();
+    this.isPlaying = false;
+    useStudioStore.getState().setUi({ transportPlaying: false, transportBeat: beat });
+  }
+
+  stop(): void {
+    const store = useStudioStore.getState();
+    if (this.isPlaying) {
+      this.stopTimersAndVoices();
+      this.isPlaying = false;
+      store.setUi({ transportPlaying: false, transportBeat: this.playOriginBeat });
+      return;
+    }
+    // Second stop returns to bar 1 (beat 0)
+    store.setUi({ transportBeat: 0 });
+    this.playOriginBeat = 0;
+  }
+
+  seek(beat: number): void {
+    const safe = Math.max(0, beat);
+    const wasPlaying = this.isPlaying;
+    if (wasPlaying) {
+      this.pause();
+    }
+    useStudioStore.getState().setUi({ transportBeat: safe });
+    this.playOriginBeat = safe;
+    if (wasPlaying) {
+      void this.play();
+    }
+  }
+
+  stopOnTabSwitch(): void {
+    if (this.isPlaying) {
+      this.pause();
+    }
+    if (this.labPlayer.isPlaying()) {
+      const pos = this.labPlayer.pause();
+      useStudioStore.getState().setUi({ transportPlaying: false, labPositionSec: pos });
+    }
+    if (samplerTransport.isPlaying()) {
+      samplerTransport.stop();
+    }
+    if (sequencerTransport.isPlaying()) {
+      sequencerTransport.stop();
+    }
+    if (midiTransport.isPlaying()) {
+      midiTransport.stop();
+    }
+    stopAllSamplerVoices(0.008);
+    this.stopPreview();
+  }
+
+  async playLab(offsetSec?: number): Promise<void> {
+    const store = useStudioStore.getState();
+    const { project, ui } = store;
+    const asset = ui.selectedAssetId ? project.assets[ui.selectedAssetId] : undefined;
+    if (!asset) return;
+
+    this.stopPreview();
+    if (this.isPlaying) this.pause();
+
+    const master = await this.ensureModuleMaster();
+    const buf = await bufferCache.getBuffer(project.id, asset);
+    const region = ui.labRegionByAsset[asset.id] ?? null;
+
+    store.setUi({ transportPlaying: true });
+    this.labPlayer.play(buf, master.moduleBus, {
+      offsetSec: offsetSec ?? ui.labPositionSec,
+      region,
+      loopRegion: ui.labLoopSelection,
+      onPosition: (sec) => {
+        useStudioStore.getState().setUi({ labPositionSec: sec });
+      },
+      onEnded: () => {
+        useStudioStore.getState().setUi({ transportPlaying: false, labPositionSec: 0 });
+      },
+    });
+  }
+
+  pauseLab(): void {
+    const pos = this.labPlayer.pause();
+    useStudioStore.getState().setUi({ transportPlaying: false, labPositionSec: pos });
+  }
+
+  stopLab(): void {
+    const store = useStudioStore.getState();
+    const assetId = store.ui.selectedAssetId;
+    const region = assetId ? store.ui.labRegionByAsset[assetId] : undefined;
+    const resetTarget =
+      store.ui.labLoopSelection && region ? region.startSec : 0;
+    const pos = this.labPlayer.isPlaying() ? this.labPlayer.stop(resetTarget) : this.labPlayer.stop(0);
+    store.setUi({ transportPlaying: false, labPositionSec: pos });
+  }
+
+  seekLab(sec: number): void {
+    const store = useStudioStore.getState();
+    const asset = store.ui.selectedAssetId ? store.project.assets[store.ui.selectedAssetId] : undefined;
+    const region = asset ? store.ui.labRegionByAsset[asset.id] ?? null : null;
+    this.labPlayer.seek(sec, {
+      region,
+      loopRegion: store.ui.labLoopSelection,
+      onPosition: (pos) => {
+        useStudioStore.getState().setUi({ labPositionSec: pos });
+      },
+      onEnded: () => {
+        useStudioStore.getState().setUi({ transportPlaying: false, labPositionSec: 0 });
+      },
+    });
+  }
+
+  syncLabLoop(): void {
+    const store = useStudioStore.getState();
+    const asset = store.ui.selectedAssetId ? store.project.assets[store.ui.selectedAssetId] : undefined;
+    const region = asset ? store.ui.labRegionByAsset[asset.id] ?? null : null;
+    this.labPlayer.updateLoop(store.ui.labLoopSelection, region);
+  }
+
+  async playActiveTab(): Promise<void> {
+    const { activeTab } = useStudioStore.getState().ui;
+    if (activeTab === 'lab') {
+      await this.playLab();
+      return;
+    }
+    if (activeTab === 'sampler') {
+      const buses = await this.getModuleBuses();
+      await samplerTransport.play(buses.moduleBus, buses.metronomeBus);
+      return;
+    }
+    if (activeTab === 'sequencer') {
+      const buses = await this.getModuleBuses();
+      await sequencerTransport.play(buses.moduleBus, buses.metronomeBus);
+      return;
+    }
+    if (activeTab === 'midi') {
+      const buses = await this.getModuleBuses();
+      await midiTransport.play(buses.moduleBus, buses.metronomeBus);
+      return;
+    }
+    await this.play();
+  }
+
+  pauseActiveTab(): void {
+    const { activeTab } = useStudioStore.getState().ui;
+    if (activeTab === 'lab') {
+      this.pauseLab();
+      return;
+    }
+    if (activeTab === 'sampler') {
+      samplerTransport.stop();
+      return;
+    }
+    if (activeTab === 'sequencer') {
+      sequencerTransport.stop();
+      return;
+    }
+    if (activeTab === 'midi') {
+      midiTransport.stop();
+      return;
+    }
+    this.pause();
+  }
+
+  stopActiveTab(): void {
+    const { activeTab } = useStudioStore.getState().ui;
+    if (activeTab === 'lab') {
+      this.stopLab();
+      return;
+    }
+    if (activeTab === 'sampler') {
+      samplerTransport.stop();
+      stopAllSamplerVoices(0.008);
+      return;
+    }
+    if (activeTab === 'sequencer') {
+      sequencerTransport.stop();
+      return;
+    }
+    if (activeTab === 'midi') {
+      midiTransport.stop();
+      return;
+    }
+    stopAllSamplerVoices(0.008);
+    this.stop();
+  }
+
+  private stopTimersAndVoices(): void {
+    if (this.schedulerTimer !== null) {
+      clearInterval(this.schedulerTimer);
+      this.schedulerTimer = null;
+    }
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    for (const h of this.activeHandles) h.stop();
+    this.activeHandles = [];
+    this.cleanupDawGraph();
+  }
+
+  private cleanupDawGraph(): void {
+    if (this.dawGraph) {
+      this.dawGraph.dispose();
+      this.dawGraph = null;
+    }
+  }
+
+  getActiveMasterAnalyser(): AnalyserNode | undefined {
+    return this.dawGraph?.master.analyser ?? this.moduleMaster?.analyser;
+  }
+}
+
+export const transportEngine = new TransportEngine();

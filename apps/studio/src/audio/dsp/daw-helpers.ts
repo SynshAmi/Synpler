@@ -1,0 +1,150 @@
+import { dbToGain } from './time.js';
+import type { FxChain, Project } from '../../state/schema.js';
+import { secToBeats } from './time.js';
+
+export type DawSnapGrid = 'bar' | 'beat' | '1/8' | '1/16' | 'off';
+
+const SNAP_STEPS: Record<Exclude<DawSnapGrid, 'off'>, number> = {
+  bar: 4.0,
+  beat: 1.0,
+  '1/8': 0.5,
+  '1/16': 0.25,
+};
+
+export function snapDawBeat(beat: number, snap: DawSnapGrid): number {
+  const safe = Math.max(0, beat);
+  if (snap === 'off') return Math.round(safe * 1000) / 1000;
+  const step = SNAP_STEPS[snap];
+  return Math.round((Math.round(safe / step) * step) * 1000) / 1000;
+}
+
+export interface FxPreset {
+  id: string;
+  name: string;
+  fx: FxChain;
+}
+
+export const FX_PRESETS: readonly FxPreset[] = [
+  {
+    id: 'lofi',
+    name: 'Lo-fi',
+    fx: {
+      filter: { enabled: true, type: 'lowpass', freq: 2400, q: 1.4 },
+      eq: { enabled: true, lowDb: 3, midDb: 1, highDb: -6, lowFreq: 200, highFreq: 3500 },
+      delay: { enabled: false, time: '1/8', feedback: 0.2, mix: 0.15 },
+      reverb: { enabled: true, decaySec: 1.2, preDelaySec: 0.02, mix: 0.22 },
+    },
+  },
+  {
+    id: 'telephone',
+    name: 'Telephone',
+    fx: {
+      filter: { enabled: true, type: 'bandpass', freq: 1200, q: 2.2 },
+      eq: { enabled: true, lowDb: -12, midDb: 5, highDb: -10, lowFreq: 300, highFreq: 3000 },
+      delay: { enabled: false, time: '1/16', feedback: 0.1, mix: 0.1 },
+      reverb: { enabled: false, decaySec: 0.6, preDelaySec: 0.01, mix: 0.1 },
+    },
+  },
+  {
+    id: 'underwater',
+    name: 'Underwater',
+    fx: {
+      filter: { enabled: true, type: 'lowpass', freq: 480, q: 2.8 },
+      eq: { enabled: true, lowDb: 4, midDb: -3, highDb: -12, lowFreq: 220, highFreq: 2800 },
+      delay: { enabled: true, time: '1/8d', feedback: 0.35, mix: 0.2 },
+      reverb: { enabled: true, decaySec: 3.0, preDelaySec: 0.03, mix: 0.45 },
+    },
+  },
+  {
+    id: 'dub-delay',
+    name: 'Dub delay',
+    fx: {
+      filter: { enabled: true, type: 'highpass', freq: 220, q: 0.9 },
+      eq: { enabled: false, lowDb: 0, midDb: 0, highDb: 0, lowFreq: 250, highFreq: 4000 },
+      delay: { enabled: true, time: '1/8d', feedback: 0.62, mix: 0.45 },
+      reverb: { enabled: true, decaySec: 2.2, preDelaySec: 0.02, mix: 0.25 },
+    },
+  },
+  {
+    id: 'big-room',
+    name: 'Big room',
+    fx: {
+      filter: { enabled: false, type: 'lowpass', freq: 18000, q: 0.7 },
+      eq: { enabled: true, lowDb: 2, midDb: -2, highDb: 3, lowFreq: 180, highFreq: 5000 },
+      delay: { enabled: false, time: '1/4', feedback: 0.2, mix: 0.15 },
+      reverb: { enabled: true, decaySec: 4.5, preDelaySec: 0.035, mix: 0.5 },
+    },
+  },
+  {
+    id: 'warm',
+    name: 'Warm',
+    fx: {
+      filter: { enabled: true, type: 'lowpass', freq: 6500, q: 0.7 },
+      eq: { enabled: true, lowDb: 3.5, midDb: 1, highDb: -2.5, lowFreq: 240, highFreq: 4200 },
+      delay: { enabled: false, time: '1/8', feedback: 0.15, mix: 0.1 },
+      reverb: { enabled: true, decaySec: 0.9, preDelaySec: 0.012, mix: 0.14 },
+    },
+  },
+];
+
+export function findArrangementEndBeat(project: Project): number {
+  let maxEnd = 0;
+  for (const clip of Object.values(project.daw.clips)) {
+    const durBeats =
+      clip.loop && clip.loopLengthBeats !== undefined
+        ? clip.loopLengthBeats
+        : secToBeats(Math.max(0, clip.sourceEndSec - clip.sourceStartSec), project.bpm);
+    maxEnd = Math.max(maxEnd, clip.startBeat + durBeats);
+  }
+  return maxEnd > 0 ? maxEnd : 8;
+}
+
+export function trimRenderTailFrames(
+  channels: readonly Float32Array[],
+  minFrames: number,
+  thresholdDb = -80,
+): number {
+  const total = channels[0]?.length ?? 0;
+  const floor = dbToGain(thresholdDb);
+  const clampedMin = Math.max(1, Math.min(total, minLengthSafe(minFrames, total)));
+
+  let lastActive = clampedMin - 1;
+  for (let i = total - 1; i >= clampedMin; i--) {
+    let over = false;
+    for (let ch = 0; ch < channels.length; ch++) {
+      if (Math.abs(channels[ch]?.[i] ?? 0) >= floor) {
+        over = true;
+        break;
+      }
+    }
+    if (over) {
+      lastActive = i;
+      break;
+    }
+  }
+  return Math.min(total, lastActive + 1);
+}
+
+function minLengthSafe(minFrames: number, total: number): number {
+  return Math.max(1, Math.min(total, Math.round(minFrames)));
+}
+
+export function computeTempoMatchRatio(
+  assetBpm: number | undefined,
+  projectBpm: number,
+): { ok: true; ratio: number } | { ok: false; reason: string } {
+  if (!assetBpm || !Number.isFinite(assetBpm) || assetBpm <= 0) {
+    return {
+      ok: false,
+      reason: 'Asset has no BPM estimate or override. Set a BPM in Audio Lab first.',
+    };
+  }
+  const ratio = projectBpm / assetBpm;
+  if (ratio < 0.5 || ratio > 2.0) {
+    return {
+      ok: false,
+      reason: `Tempo ratio (${ratio.toFixed(2)}×) is outside the 0.5×–2.0× limit. Adjust BPM or halve/double the source BPM in Lab.`,
+    };
+  }
+  return { ok: true, ratio };
+}

@@ -1,0 +1,31 @@
+{
+  "name": "synpler",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Synpler — Chrome audio-capture extension and standalone web music studio",
+  "license": "AGPL-3.0-or-later",
+  "packageManager": "pnpm@9.15.0",
+  "scripts": {
+    "dev": "pnpm --filter @synpler/studio dev",
+    "dev:ext": "pnpm --filter @synpler/extension dev",
+    "build": "pnpm --filter @synpler/shared build && pnpm --filter @synpler/studio build && pnpm --filter @synpler/extension build",
+    "build:ext": "pnpm --filter @synpler/extension build",
+    "fixtures": "pnpm --filter @synpler/studio fixtures",
+    "test": "pnpm --filter @synpler/shared test && pnpm --filter @synpler/studio test",
+    "test:browser": "pnpm --filter @synpler/studio test:browser",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check": "pnpm typecheck && pnpm lint && pnpm test"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.18.0",
+    "eslint": "^9.18.0",
+    "eslint-plugin-react-hooks": "^5.1.0",
+    "prettier": "^3.4.2",
+    "typescript": "^5.7.3",
+    "typescript-eslint": "^8.20.0"
+  }
+}
