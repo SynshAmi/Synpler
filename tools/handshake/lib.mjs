@@ -1,10 +1,16 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
 export const REPO_SLUG = 'SynshAmi/Synpler';
 export const TRUSTED_AUTHOR = 'SynshAmi';
-export const DEFAULT_TRUSTED_REVIEWERS = ['SynshAmi'];
+export const DEFAULT_TRUSTED_REVIEWERS = [];
 export const DEFAULT_MAX_ROUNDS = 5;
+
+export const REQUIRED_CI_CHECKS = [
+  'Typecheck, lint, unit tests, build',
+  'Python ML lint & fast API tests',
+];
 
 export const PROTECTED_PATH_PATTERNS = [
   /^docs\/01-PRODUCT\.md$/,
@@ -27,18 +33,22 @@ export function hasProtectedChanges(filenames) {
   return filenames.some((name) => PROTECTED_PATH_PATTERNS.some((re) => re.test(name)));
 }
 
+/**
+ * Automated review reactions stay disabled ([] by default) until the operator
+ * explicitly sets SYNPLER_TRUSTED_REVIEWERS to the verified ChatGPT GitHub login.
+ */
 export function getTrustedReviewers(envValue = process.env.SYNPLER_TRUSTED_REVIEWERS) {
   if (!envValue || !envValue.trim()) {
     return [...DEFAULT_TRUSTED_REVIEWERS];
   }
-  const items = envValue
+  return envValue
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
-  return items.length > 0 ? items : [...DEFAULT_TRUSTED_REVIEWERS];
 }
 
 export function isTrustedLogin(login, trustedLogins = DEFAULT_TRUSTED_REVIEWERS) {
+  if (!Array.isArray(trustedLogins) || trustedLogins.length === 0) return false;
   if (typeof login !== 'string' || !login.trim()) return false;
   const target = login.trim().toLowerCase();
   return trustedLogins.some((allowed) => allowed.trim().toLowerCase() === target);
@@ -85,14 +95,23 @@ export function extractReviewMarker(body) {
 }
 
 /**
- * Evaluates both PR reviews and PR issue comments from trusted identities only,
- * sorting chronologically descending and ignoring stale reviews for other commit SHAs.
+ * Evaluates both PR reviews and PR issue comments from verified trusted reviewer identities only,
+ * sorting chronologically descending and ignoring stale reviews for older commit SHAs.
  */
 export function selectLatestTrustedReview(
   items,
   headRefOid,
   trustedReviewers = DEFAULT_TRUSTED_REVIEWERS,
 ) {
+  if (!Array.isArray(trustedReviewers) || trustedReviewers.length === 0) {
+    return {
+      latestReview: null,
+      staleMarkerFound: false,
+      ignoredUntrustedMarker: false,
+      reviewAutomationDisabled: true,
+    };
+  }
+
   const normalizedHead = typeof headRefOid === 'string' ? headRefOid.trim().toLowerCase() : '';
   const list = Array.isArray(items) ? [...items] : [];
 
@@ -128,6 +147,7 @@ export function selectLatestTrustedReview(
       },
       staleMarkerFound,
       ignoredUntrustedMarker,
+      reviewAutomationDisabled: false,
     };
   }
 
@@ -135,22 +155,35 @@ export function selectLatestTrustedReview(
     latestReview: null,
     staleMarkerFound,
     ignoredUntrustedMarker,
+    reviewAutomationDisabled: false,
   };
 }
 
-export function summarizeChecks(statusCheckRollup) {
+/**
+ * Fail-closed CI check evaluation: empty or missing required checks are never treated as passed.
+ */
+export function summarizeChecks(
+  statusCheckRollup,
+  requiredChecks = REQUIRED_CI_CHECKS,
+) {
   const checks = Array.isArray(statusCheckRollup) ? statusCheckRollup : [];
   if (checks.length === 0) {
-    return { pending: false, failed: [], passedAll: true };
+    return {
+      pending: true,
+      failed: [],
+      missingRequired: [...requiredChecks],
+      passedAll: false,
+    };
   }
 
   let pending = false;
   const failed = [];
+  const passedNames = new Set();
 
   for (const c of checks) {
-    const name = c.name || c.context || 'check';
-    const status = (c.status || c.state || '').toUpperCase();
-    const conclusion = (c.conclusion || '').toUpperCase();
+    const name = c?.name || c?.context || 'check';
+    const status = (c?.status || c?.state || '').toUpperCase();
+    const conclusion = (c?.conclusion || '').toUpperCase();
 
     if (status === 'IN_PROGRESS' || status === 'QUEUED' || status === 'PENDING') {
       pending = true;
@@ -163,14 +196,24 @@ export function summarizeChecks(statusCheckRollup) {
       conclusion === 'SKIPPED' ||
       status === 'SUCCESS';
     if (!ok) {
-      failed.push({ name, conclusion: conclusion || status });
+      failed.push({ name, conclusion: conclusion || status || 'UNKNOWN' });
+    } else {
+      passedNames.add(name);
     }
+  }
+
+  const missingRequired = requiredChecks.filter(
+    (req) => !passedNames.has(req) && !failed.some((f) => f.name === req),
+  );
+  if (missingRequired.length > 0) {
+    pending = true;
   }
 
   return {
     pending,
     failed,
-    passedAll: !pending && failed.length === 0,
+    missingRequired,
+    passedAll: !pending && failed.length === 0 && missingRequired.length === 0,
   };
 }
 
@@ -181,6 +224,7 @@ export function classifyPrAction({
   stateEntry = null,
   maxRounds = DEFAULT_MAX_ROUNDS,
   trustedReviewers = DEFAULT_TRUSTED_REVIEWERS,
+  requiredChecks = REQUIRED_CI_CHECKS,
 }) {
   if (!pr || pr.isDraft) {
     return { action: 'wait', reason: 'PR is draft or empty' };
@@ -203,11 +247,7 @@ export function classifyPrAction({
     };
   }
 
-  const checkSummary = summarizeChecks(pr.statusCheckRollup);
-  if (checkSummary.pending) {
-    return { action: 'wait', reason: 'CI checks are still running' };
-  }
-
+  const checkSummary = summarizeChecks(pr.statusCheckRollup, requiredChecks);
   const reviewLookup = selectLatestTrustedReview(reviewItems, pr.headRefOid, trustedReviewers);
   const marker = reviewLookup.latestReview?.marker || null;
 
@@ -226,7 +266,7 @@ export function classifyPrAction({
     if (stateEntry?.lastHandledSha?.toLowerCase() === pr.headRefOid.toLowerCase()) {
       return {
         action: 'wait',
-        reason: `Already attempted fix for SHA ${pr.headRefOid.slice(0, 12)}`,
+        reason: `Already handled SHA ${pr.headRefOid.slice(0, 12)}`,
       };
     }
     const rounds = stateEntry?.rounds ?? 0;
@@ -252,10 +292,28 @@ export function classifyPrAction({
     };
   }
 
+  if (checkSummary.pending) {
+    return {
+      action: 'wait',
+      reason:
+        checkSummary.missingRequired.length > 0
+          ? `Waiting for required CI checks: ${checkSummary.missingRequired.join(', ')}`
+          : 'CI checks are still running',
+    };
+  }
+
+  if (reviewLookup.reviewAutomationDisabled) {
+    return {
+      action: 'wait',
+      reason:
+        'Automated review reactions disabled: set SYNPLER_TRUSTED_REVIEWERS after verifying ChatGPT GitHub author login',
+    };
+  }
+
   if (checkSummary.passedAll && marker?.verdict === 'approve' && marker.docsInSync) {
     return {
       action: 'ready_for_manual_merge',
-      reason: 'CI passed and ChatGPT review approved (awaiting manual owner merge)',
+      reason: 'CI passed and verified ChatGPT review approved (awaiting manual owner merge)',
       review: reviewLookup.latestReview,
     };
   }
@@ -270,9 +328,41 @@ export function classifyPrAction({
   return {
     action: 'wait',
     reason: reviewLookup.ignoredUntrustedMarker
-      ? 'Ignored untrusted review marker; waiting for trusted ChatGPT review on GitHub'
+      ? 'Ignored untrusted review marker; waiting for verified ChatGPT review on GitHub'
       : `Waiting for structured ChatGPT review marker on ${pr.headRefOid.slice(0, 12)}`,
   };
+}
+
+/**
+ * Records process execution result: only advances rounds & lastHandledSha on clean exit (0).
+ * Spawn errors or non-zero exits leave state retryable.
+ */
+export function recordExecutionOutcome(
+  prevEntry,
+  headRefOid,
+  execResult,
+  nowIso = new Date().toISOString(),
+) {
+  const entry = {
+    rounds: prevEntry?.rounds ?? 0,
+    lastHandledSha: prevEntry?.lastHandledSha ?? null,
+    lastRunAt: nowIso,
+    lastExitCode: typeof execResult?.status === 'number' ? execResult.status : null,
+    lastError: null,
+  };
+
+  if (execResult?.error || execResult?.status !== 0 || execResult?.signal) {
+    entry.lastError = execResult?.error?.message
+      ? `Spawn failed: ${execResult.error.message}`
+      : execResult?.signal
+        ? `Terminated by signal ${execResult.signal}`
+        : `Exited with status ${execResult?.status}`;
+    return { entry, succeeded: false };
+  }
+
+  entry.lastHandledSha = headRefOid;
+  entry.rounds += 1;
+  return { entry, succeeded: true };
 }
 
 export function defaultIsPidAlive(pid) {
@@ -335,6 +425,62 @@ export function acquirePrLock(
 export function releasePrLock(lockPath) {
   if (!lockPath) return;
   fs.rmSync(lockPath, { force: true });
+}
+
+export function defaultGitRunner(args, opts = {}) {
+  return execFileSync('git', args, { encoding: 'utf8', ...opts });
+}
+
+export function isGitWorkingTreeClean(git = defaultGitRunner) {
+  const status = git(['status', '--porcelain', '--untracked-files=all']).trim();
+  return status.length === 0;
+}
+
+export function getCurrentGitRef(git = defaultGitRunner) {
+  try {
+    const branch = git(['symbolic-ref', '--quiet', '--short', 'HEAD']).trim();
+    if (branch) return { kind: 'branch', ref: branch };
+  } catch {
+    // Detached HEAD falls back to exact SHA below
+  }
+  const sha = git(['rev-parse', 'HEAD']).trim();
+  return { kind: 'detached', ref: sha };
+}
+
+/**
+ * Switches cleanly to targetBranch for PR work only when the starting working tree is clean,
+ * and guarantees restoring originalRef in finally without ever discarding or forcing over changes.
+ */
+export function withPreservedGitState(targetBranch, fn, git = defaultGitRunner) {
+  if (!isGitWorkingTreeClean(git)) {
+    throw new Error(
+      'Local git working tree has uncommitted or untracked changes; refusing to switch branches.',
+    );
+  }
+
+  const origin = getCurrentGitRef(git);
+  const needsSwitch = origin.kind !== 'branch' || origin.ref !== targetBranch;
+
+  try {
+    git(['fetch', 'origin', targetBranch], { stdio: 'inherit' });
+    if (needsSwitch) {
+      git(['checkout', targetBranch], { stdio: 'inherit' });
+    }
+    git(['merge', '--ff-only', `origin/${targetBranch}`], { stdio: 'inherit' });
+    return fn();
+  } finally {
+    const current = getCurrentGitRef(git);
+    const shouldRestore = origin.kind !== current.kind || origin.ref !== current.ref;
+    if (shouldRestore) {
+      if (isGitWorkingTreeClean(git)) {
+        git(['checkout', origin.ref], { stdio: 'inherit' });
+      } else {
+        console.warn(
+          `[handshake] Working tree is dirty after execution; keeping branch "${current.ref}" checked out so changes are preserved cleanly and never discarded or leaked onto "${origin.ref}".`,
+        );
+      }
+    }
+  }
 }
 
 export function buildFixPrompt(pr, decision) {

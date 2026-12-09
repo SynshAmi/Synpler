@@ -9,7 +9,9 @@ import {
   classifyPrAction,
   getTrustedReviewers,
   isValidGitSha,
+  recordExecutionOutcome,
   releasePrLock,
+  withPreservedGitState,
 } from './lib.mjs';
 
 const STATE_PATH = path.resolve(process.cwd(), '.work/handshake-state.json');
@@ -67,16 +69,15 @@ function ghJson(args) {
   return JSON.parse(out || 'null');
 }
 
-function ensureCleanGitTree() {
-  const status = execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim();
-  if (status.length > 0) {
-    throw new Error('Local git working tree is dirty; refusing to switch PR branches.');
-  }
-}
-
 async function pollOnce(opts) {
   const state = loadState();
   const trustedReviewers = getTrustedReviewers();
+  if (trustedReviewers.length === 0) {
+    console.warn(
+      '[handshake] SYNPLER_TRUSTED_REVIEWERS is unset: automated review reactions are disabled until the ChatGPT GitHub reviewer identity is explicitly verified and configured.',
+    );
+  }
+
   const prs = ghJson([
     'pr',
     'list',
@@ -138,25 +139,24 @@ async function pollOnce(opts) {
     let lockPath = null;
     try {
       lockPath = acquirePrLock(LOCK_DIR, pr.number, pr.headRefOid);
-      ensureCleanGitTree();
+      const execResult = withPreservedGitState(pr.headRefName, () => {
+        const prompt = buildFixPrompt(pr, decision);
+        return spawnSync(
+          AGY_EXE,
+          ['--print', '--mode', 'accept-edits', '--output-format', 'text', prompt],
+          { stdio: 'inherit', shell: false },
+        );
+      });
 
-      execFileSync('git', ['fetch', 'origin', pr.headRefName], { stdio: 'inherit' });
-      execFileSync('git', ['checkout', pr.headRefName], { stdio: 'inherit' });
-      execFileSync('git', ['pull', '--ff-only', 'origin', pr.headRefName], { stdio: 'inherit' });
-
-      const prompt = buildFixPrompt(pr, decision);
-      const res = spawnSync(
-        AGY_EXE,
-        ['--print', '--mode', 'accept-edits', '--output-format', 'text', prompt],
-        { stdio: 'inherit', shell: false },
-      );
-
-      entry.lastHandledSha = pr.headRefOid;
-      entry.rounds += 1;
-      entry.lastRunAt = new Date().toISOString();
-      entry.lastExitCode = res.status;
-      state.prs[prKey] = entry;
+      const outcome = recordExecutionOutcome(entry, pr.headRefOid, execResult);
+      state.prs[prKey] = outcome.entry;
       saveState(state);
+
+      if (!outcome.succeeded) {
+        console.error(
+          `[handshake] PR #${pr.number} Antigravity run did not succeed (${outcome.entry.lastError}); round count unchanged to allow retry.`,
+        );
+      }
     } finally {
       releasePrLock(lockPath);
     }

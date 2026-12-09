@@ -200,7 +200,11 @@ Independent PR reviews are performed directly by ChatGPT via its GitHub integrat
 -->
 ```
 
-Run the local Windows PR watcher (`node tools/handshake/watch.mjs --once` or continuous polling) to automatically react to failed CI or trusted `request_changes` reviews using `agy.exe`. The watcher enforces a trusted reviewer allowlist (`SynshAmi` by default, configurable via `SYNPLER_TRUSTED_REVIEWERS`), stale-SHA rejection, per-PR lockfiles, a 5-round cap, protected-file/owner-approval pauses, and **never auto-merges**.
+Run the local Windows PR watcher (`node tools/handshake/watch.mjs --once` or continuous polling) to detect failed CI checks or verified ChatGPT PR reviews:
+
+- **Fail-closed CI gate:** Empty or missing required CI checks (`Typecheck, lint, unit tests, build` and `Python ML lint & fast API tests`) never count as passed and never allow `ready_for_manual_merge`.
+- **Safe reviewer activation:** Automated review reactions are **disabled by default** (`SYNPLER_TRUSTED_REVIEWERS` defaults empty — `SynshAmi` is never assumed to be a ChatGPT reviewer). Verify the exact GitHub author login used by ChatGPT's integration on PR #1 and set `SYNPLER_TRUSTED_REVIEWERS=<verified-login>` before enabling live review reactions.
+- **Retry & state safety:** Handshake rounds and `lastHandledSha` advance only on a clean `0` exit from `agy.exe`; spawn errors or non-zero exits leave the commit retryable. The watcher checks for a clean working tree upfront, preserves the user's starting Git branch, restores it in `finally` (including after errors), never discards dirty modifications, enforces per-PR `.work/locks/pr-<n>.lock` lockfiles + a 5-round cap + protected-file/owner-approval pauses, and **never auto-merges**.
 
 ---
 
