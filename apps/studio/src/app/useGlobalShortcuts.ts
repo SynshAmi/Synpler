@@ -1,18 +1,18 @@
 import { useEffect } from 'react';
 import { transportEngine } from '../audio/engine/transport.js';
 import { useStudioStore } from '../state/store.js';
-
-function isEditableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  const tag = target.tagName;
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
-  return target.isContentEditable;
-}
+import { isModalDialogOpen, shouldIgnoreStudioShortcut } from './shortcuts.js';
 
 export function useGlobalShortcuts(): void {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isEditableTarget(e.target)) return;
+      if (e.code === 'Escape' && !isModalDialogOpen(e.target)) {
+        transportEngine.stopPreview();
+        transportEngine.stopActiveTab();
+        return;
+      }
+
+      if (shouldIgnoreStudioShortcut(e.target)) return;
 
       const mod = e.ctrlKey || e.metaKey;
       if (mod && !e.altKey) {
@@ -37,12 +37,6 @@ export function useGlobalShortcuts(): void {
         } else {
           void transportEngine.playActiveTab();
         }
-        return;
-      }
-
-      if (e.code === 'Escape') {
-        transportEngine.stopPreview();
-        transportEngine.stopActiveTab();
       }
     };
 

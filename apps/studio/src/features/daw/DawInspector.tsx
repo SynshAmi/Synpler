@@ -15,6 +15,8 @@ import { matchAssetToProjectTempo } from './tempo-match.js';
 export function DawInspector() {
   const project = useStudioStore((s) => s.project);
   const ui = useStudioStore((s) => s.ui);
+  const beginTransaction = useStudioStore((s) => s.beginTransaction);
+  const commitTransaction = useStudioStore((s) => s.commitTransaction);
 
   const selectedTrackId = ui.selectedTrackId ?? project.daw.trackOrder[0];
   const track = selectedTrackId ? project.daw.tracks[selectedTrackId] : undefined;
@@ -108,6 +110,9 @@ export function DawInspector() {
                   max={12}
                   step={0.5}
                   value={clip.gainDb}
+                  onPointerDown={() => beginTransaction('Adjust clip gain')}
+                  onPointerUp={() => commitTransaction()}
+                  onPointerCancel={() => commitTransaction()}
                   onChange={(e) =>
                     updateClipSettingsAction(clip.id, { gainDb: Number(e.target.value) })
                   }
@@ -332,6 +337,9 @@ export function DawInspector() {
                     max={12}
                     step={0.5}
                     value={track.fx.eq.lowDb}
+                    onPointerDown={() => beginTransaction('Adjust EQ low')}
+                    onPointerUp={() => commitTransaction()}
+                    onPointerCancel={() => commitTransaction()}
                     onChange={(e) =>
                       updateTrackFxAction(track.id, (fx) => {
                         fx.eq.lowDb = Number(e.target.value);
@@ -348,6 +356,9 @@ export function DawInspector() {
                     max={12}
                     step={0.5}
                     value={track.fx.eq.midDb}
+                    onPointerDown={() => beginTransaction('Adjust EQ mid')}
+                    onPointerUp={() => commitTransaction()}
+                    onPointerCancel={() => commitTransaction()}
                     onChange={(e) =>
                       updateTrackFxAction(track.id, (fx) => {
                         fx.eq.midDb = Number(e.target.value);
@@ -364,6 +375,9 @@ export function DawInspector() {
                     max={12}
                     step={0.5}
                     value={track.fx.eq.highDb}
+                    onPointerDown={() => beginTransaction('Adjust EQ high')}
+                    onPointerUp={() => commitTransaction()}
+                    onPointerCancel={() => commitTransaction()}
                     onChange={(e) =>
                       updateTrackFxAction(track.id, (fx) => {
                         fx.eq.highDb = Number(e.target.value);
@@ -412,6 +426,9 @@ export function DawInspector() {
                     max={0.9}
                     step={0.05}
                     value={track.fx.delay.feedback}
+                    onPointerDown={() => beginTransaction('Adjust delay feedback')}
+                    onPointerUp={() => commitTransaction()}
+                    onPointerCancel={() => commitTransaction()}
                     onChange={(e) =>
                       updateTrackFxAction(track.id, (fx) => {
                         fx.delay.feedback = Number(e.target.value);
@@ -428,6 +445,9 @@ export function DawInspector() {
                     max={1}
                     step={0.05}
                     value={track.fx.delay.mix}
+                    onPointerDown={() => beginTransaction('Adjust delay mix')}
+                    onPointerUp={() => commitTransaction()}
+                    onPointerCancel={() => commitTransaction()}
                     onChange={(e) =>
                       updateTrackFxAction(track.id, (fx) => {
                         fx.delay.mix = Number(e.target.value);
@@ -463,6 +483,9 @@ export function DawInspector() {
                     max={10}
                     step={0.1}
                     value={track.fx.reverb.decaySec}
+                    onPointerDown={() => beginTransaction('Adjust reverb decay')}
+                    onPointerUp={() => commitTransaction()}
+                    onPointerCancel={() => commitTransaction()}
                     onChange={(e) =>
                       updateTrackFxAction(track.id, (fx) => {
                         fx.reverb.decaySec = Number(e.target.value);
@@ -479,6 +502,9 @@ export function DawInspector() {
                     max={0.1}
                     step={0.005}
                     value={track.fx.reverb.preDelaySec}
+                    onPointerDown={() => beginTransaction('Adjust reverb pre-delay')}
+                    onPointerUp={() => commitTransaction()}
+                    onPointerCancel={() => commitTransaction()}
                     onChange={(e) =>
                       updateTrackFxAction(track.id, (fx) => {
                         fx.reverb.preDelaySec = Number(e.target.value);
@@ -495,6 +521,9 @@ export function DawInspector() {
                     max={1}
                     step={0.05}
                     value={track.fx.reverb.mix}
+                    onPointerDown={() => beginTransaction('Adjust reverb mix')}
+                    onPointerUp={() => commitTransaction()}
+                    onPointerCancel={() => commitTransaction()}
                     onChange={(e) =>
                       updateTrackFxAction(track.id, (fx) => {
                         fx.reverb.mix = Number(e.target.value);
@@ -533,6 +562,9 @@ export function DawInspector() {
             max={12}
             step={0.5}
             value={project.daw.masterGainDb}
+            onPointerDown={() => beginTransaction('Adjust master gain')}
+            onPointerUp={() => commitTransaction()}
+            onPointerCancel={() => commitTransaction()}
             onChange={(e) => setMasterGainAction(Number(e.target.value))}
           />
         </label>

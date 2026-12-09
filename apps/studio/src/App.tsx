@@ -15,7 +15,7 @@ import { LibrarySidebar } from './features/library/LibrarySidebar.js';
 import { MidiView } from './features/midi/MidiView.js';
 import { SamplerView } from './features/sampler/SamplerView.js';
 import { SequencerView } from './features/sequencer/SequencerView.js';
-import { useStudioStore, type StudioTab } from './state/store.js';
+import { registerTabSwitchStopHandler, useStudioStore, type StudioTab } from './state/store.js';
 import { bootstrapStudio } from './storage/bootstrap.js';
 import { installTestHooks } from './test-hooks.js';
 
@@ -40,6 +40,7 @@ export function App() {
 
   useEffect(() => {
     installTestHooks();
+    registerTabSwitchStopHandler(() => transportEngine.stopOnTabSwitch());
     registerOnCaptureSaved((assetId) => {
       void runAssetAnalysis(assetId);
     });
@@ -55,7 +56,10 @@ export function App() {
     };
     refreshMlHealth();
     const mlPollTimer = window.setInterval(refreshMlHealth, 10_000);
-    return () => window.clearInterval(mlPollTimer);
+    return () => {
+      registerTabSwitchStopHandler(null);
+      window.clearInterval(mlPollTimer);
+    };
   }, []);
 
   useEffect(() => {
@@ -80,7 +84,15 @@ export function App() {
       setDragOver(false);
       if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
         e.preventDefault();
-        void importAudioFiles(Array.from(e.dataTransfer.files));
+        useStudioStore.getState().setUi({ importError: undefined });
+        void importAudioFiles(Array.from(e.dataTransfer.files)).then((res) => {
+          if (res.errors.length > 0) {
+            useStudioStore.getState().setUi({
+              sidebarOpen: true,
+              importError: res.errors.map((err) => err.userMessage).join('\n'),
+            });
+          }
+        });
       }
     };
 

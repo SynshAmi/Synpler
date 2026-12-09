@@ -26,6 +26,8 @@ import {
 export function PatternPanel() {
   const sampler = useStudioStore((s) => s.project.sampler);
   const ui = useStudioStore((s) => s.ui);
+  const beginTransaction = useStudioStore((s) => s.beginTransaction);
+  const commitTransaction = useStudioStore((s) => s.commitTransaction);
 
   const patterns = Object.values(sampler.patterns);
   const activePattern: SamplerPattern | undefined = sampler.activePatternId
@@ -55,6 +57,7 @@ export function PatternPanel() {
     if (rect.width <= 0) return;
 
     const origBeat = ev.startBeat;
+    beginTransaction('Move hit in pattern');
     const onMove = (me: PointerEvent) => {
       const dx = me.clientX - startClientX;
       const deltaBeats = (dx / rect.width) * totalBeats;
@@ -68,9 +71,12 @@ export function PatternPanel() {
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      commitTransaction();
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   };
 
   return (
@@ -115,7 +121,10 @@ export function PatternPanel() {
               aria-label="Active Pattern"
               data-testid="sampler-pattern-select"
               value={activePattern.id}
-              onChange={(e) => selectSamplerPatternAction(e.target.value)}
+              onChange={(e) => {
+                if (samplerTransport.isPlaying()) samplerTransport.stop();
+                selectSamplerPatternAction(e.target.value);
+              }}
             >
               {patterns.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -148,7 +157,10 @@ export function PatternPanel() {
           <button
             type="button"
             disabled={patterns.length <= 1}
-            onClick={() => deleteSamplerPatternAction(activePattern.id)}
+            onClick={() => {
+              if (samplerTransport.isPlaying()) samplerTransport.stop();
+              deleteSamplerPatternAction(activePattern.id);
+            }}
             style={{ fontSize: 11, padding: '3px 7px' }}
           >
             Delete
@@ -265,6 +277,9 @@ export function PatternPanel() {
             max={75}
             step={1}
             value={activePattern.swing}
+            onPointerDown={() => beginTransaction('Adjust pattern swing')}
+            onPointerUp={() => commitTransaction()}
+            onPointerCancel={() => commitTransaction()}
             onChange={(e) =>
               updateSamplerPatternSettingsAction(activePattern.id, {
                 swing: Number(e.target.value),

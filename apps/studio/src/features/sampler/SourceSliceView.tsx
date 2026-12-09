@@ -69,6 +69,20 @@ export function SourceSliceView({
   const [sensitivity, setSensitivity] = useState(0.5);
 
   useEffect(() => {
+    setDraftRange(null);
+  }, [sourceAsset?.id]);
+
+  const clearDraftSelection = () => {
+    setDraftRange(null);
+    const rp = regionsRef.current;
+    if (rp) {
+      for (const r of rp.getRegions()) {
+        if (!r.id.startsWith('slice:')) r.remove();
+      }
+    }
+  };
+
+  useEffect(() => {
     const container = containerRef.current;
     if (!container || !sourceAsset) return;
     let disposed = false;
@@ -402,6 +416,17 @@ export function SourceSliceView({
             >
               Add slice
             </button>
+
+            {draftRange && (
+              <button
+                type="button"
+                data-testid="sampler-clear-range-btn"
+                onClick={clearDraftSelection}
+                style={{ fontSize: 11, padding: '3px 7px' }}
+              >
+                Clear range ({draftRange.startSec.toFixed(2)}–{draftRange.endSec.toFixed(2)}s)
+              </button>
+            )}
 
             <button
               type="button"

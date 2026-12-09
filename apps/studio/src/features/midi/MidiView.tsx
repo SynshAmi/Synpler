@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { shouldIgnoreStudioShortcut } from '../../app/shortcuts.js';
 import {
   duplicateMidiNotes,
   quantizeMidiNotes,
@@ -43,7 +44,13 @@ export function MidiView() {
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
   const [placement, setPlacement] = useState<'bar1' | 'playhead'>('bar1');
-  const containerRef = useRef<HTMLDivElement | null>(null);
+  const beginTransaction = useStudioStore((s) => s.beginTransaction);
+  const commitTransaction = useStudioStore((s) => s.commitTransaction);
+
+  const activeClipRef = useRef(activeClip);
+  activeClipRef.current = activeClip;
+  const selectedNoteIdsRef = useRef(selectedNoteIds);
+  selectedNoteIdsRef.current = selectedNoteIds;
 
   const isPlaying = midiTransport.isPlaying();
 
@@ -52,50 +59,52 @@ export function MidiView() {
     setSelectedNoteIds([]);
   }, [activeClip?.id]);
 
-  // Keyboard shortcuts when inside Piano Roll view
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (!activeClip) return;
-    if (
-      e.target instanceof HTMLInputElement ||
-      e.target instanceof HTMLSelectElement ||
-      e.target instanceof HTMLTextAreaElement
-    ) {
-      return;
-    }
+  // Keyboard shortcuts when Piano Roll tab is active
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const clip = activeClipRef.current;
+      if (!clip) return;
+      if (useStudioStore.getState().ui.activeTab !== 'midi') return;
+      if (shouldIgnoreStudioShortcut(e.target)) return;
 
-    if (e.key === 'Delete' || e.key === 'Backspace') {
-      if (selectedNoteIds.length > 0) {
-        e.preventDefault();
-        deleteMidiNotesAction(activeClip.id, selectedNoteIds);
-        setSelectedNoteIds([]);
+      const sel = selectedNoteIdsRef.current;
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (sel.length > 0) {
+          e.preventDefault();
+          deleteMidiNotesAction(clip.id, sel);
+          setSelectedNoteIds([]);
+        }
+        return;
       }
-      return;
-    }
 
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
-      if (selectedNoteIds.length > 0) {
-        e.preventDefault();
-        const { notes, duplicatedIds } = duplicateMidiNotes(
-          activeClip.notes,
-          new Set(selectedNoteIds),
-          activeClip.lengthBars * 4,
-        );
-        replaceMidiClipNotesAction(activeClip.id, 'Duplicate MIDI notes', notes);
-        setSelectedNoteIds(duplicatedIds);
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
+        if (sel.length > 0) {
+          e.preventDefault();
+          const { notes, duplicatedIds } = duplicateMidiNotes(
+            clip.notes,
+            new Set(sel),
+            clip.lengthBars * 4,
+          );
+          replaceMidiClipNotesAction(clip.id, 'Duplicate MIDI notes', notes);
+          setSelectedNoteIds(duplicatedIds);
+        }
+        return;
       }
-      return;
-    }
 
-    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-      if (selectedNoteIds.length > 0) {
-        e.preventDefault();
-        const step = e.shiftKey ? 12 : 1;
-        const delta = e.key === 'ArrowUp' ? step : -step;
-        const next = transposeMidiNotes(activeClip.notes, new Set(selectedNoteIds), delta);
-        replaceMidiClipNotesAction(activeClip.id, 'Transpose MIDI notes', next);
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        if (sel.length > 0) {
+          e.preventDefault();
+          const step = e.shiftKey ? 12 : 1;
+          const delta = e.key === 'ArrowUp' ? step : -step;
+          const next = transposeMidiNotes(clip.notes, new Set(sel), delta);
+          replaceMidiClipNotesAction(clip.id, 'Transpose MIDI notes', next);
+        }
       }
-    }
-  };
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const togglePlay = async () => {
     if (isPlaying) {
@@ -155,11 +164,8 @@ export function MidiView() {
 
   return (
     <div
-      ref={containerRef}
-      tabIndex={0}
-      onKeyDown={handleKeyDown}
       data-testid="midi-view"
-      style={{ display: 'flex', flexDirection: 'column', gap: 10, outline: 'none' }}
+      style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
     >
       {/* Top Clip & Transport Bar */}
       <div
@@ -311,6 +317,9 @@ export function MidiView() {
               max={6}
               step={1}
               value={activeClip.gainDb}
+              onPointerDown={() => beginTransaction('Adjust MIDI volume')}
+              onPointerUp={() => commitTransaction()}
+              onPointerCancel={() => commitTransaction()}
               onChange={(e) =>
                 updateMidiClipSettingsAction(activeClip.id, { gainDb: Number(e.target.value) })
               }
@@ -432,6 +441,9 @@ export function MidiView() {
               max={127}
               disabled={selectedNoteIds.length === 0}
               value={avgVelMidi}
+              onPointerDown={() => beginTransaction('Adjust note velocity')}
+              onPointerUp={() => commitTransaction()}
+              onPointerCancel={() => commitTransaction()}
               onChange={(e) => {
                 const vel = Number(e.target.value) / 127;
                 updateMidiNotesAction(

@@ -1,5 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { exportDawMix } from './export-mix.js';
 
 interface ExportMixDialogProps {
@@ -11,6 +11,12 @@ interface ExportMixDialogProps {
 export function ExportMixDialog({ open, onOpenChange, hasLoopRegion }: ExportMixDialogProps) {
   const [range, setRange] = useState<'arrangement' | 'loop'>('arrangement');
   const [format, setFormat] = useState<'wav16' | 'wav24' | 'mp3_320' | 'mp3_192'>('wav16');
+
+  useEffect(() => {
+    if (!hasLoopRegion && range === 'loop') {
+      setRange('arrangement');
+    }
+  }, [open, hasLoopRegion, range]);
 
   const handleExport = () => {
     onOpenChange(false);

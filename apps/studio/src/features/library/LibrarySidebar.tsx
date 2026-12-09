@@ -28,7 +28,6 @@ export function LibrarySidebar() {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
-  const [importError, setImportError] = useState<string | null>(null);
   const [midiExtractAsset, setMidiExtractAsset] = useState<Asset | null>(null);
 
   if (!ui.sidebarOpen) return null;
@@ -49,10 +48,10 @@ export function LibrarySidebar() {
 
   const handleImport = async (files: File[] | FileList | null) => {
     if (!files || files.length === 0) return;
-    setImportError(null);
+    setUi({ importError: undefined });
     const res = await importAudioFiles(files);
     if (res.errors.length > 0) {
-      setImportError(res.errors.map((e) => e.userMessage).join('\n'));
+      setUi({ importError: res.errors.map((e) => e.userMessage).join('\n') });
     }
   };
 
@@ -267,9 +266,28 @@ export function LibrarySidebar() {
           value={ui.librarySearch}
           onChange={(e) => setUi({ librarySearch: e.target.value })}
         />
-        {importError && (
-          <div data-testid="import-error" style={{ color: 'var(--status-err)', fontSize: 12, whiteSpace: 'pre-wrap' }}>
-            {importError}
+        {ui.importError && (
+          <div
+            data-testid="import-error"
+            style={{
+              color: 'var(--status-err)',
+              fontSize: 12,
+              whiteSpace: 'pre-wrap',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'flex-start',
+              gap: 6,
+            }}
+          >
+            <span>{ui.importError}</span>
+            <button
+              type="button"
+              aria-label="Dismiss import error"
+              onClick={() => setUi({ importError: undefined })}
+              style={{ fontSize: 10, padding: '1px 5px', flexShrink: 0 }}
+            >
+              ×
+            </button>
           </div>
         )}
       </div>

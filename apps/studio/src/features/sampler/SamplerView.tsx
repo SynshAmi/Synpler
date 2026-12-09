@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { shouldIgnoreStudioShortcut } from '../../app/shortcuts.js';
 import { onSamplerSoundingChange } from '../../audio/engine/sampler-engine.js';
 import { PAD_BANKS, type PadId } from '../../state/schema.js';
 import { useStudioStore } from '../../state/store.js';
@@ -27,12 +28,6 @@ const KEY_CODE_TO_PAD_INDEX: Record<string, number> = {
   KeyV: 15,
 };
 
-function isEditable(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  const tag = target.tagName;
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
-}
-
 export function SamplerView() {
   const project = useStudioStore((s) => s.project);
   const ui = useStudioStore((s) => s.ui);
@@ -53,7 +48,7 @@ export function SamplerView() {
   // Keyboard mapping for physical keys 1234/QWER/ASDF/ZXCV + [/] bank switch
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isEditable(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (shouldIgnoreStudioShortcut(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.repeat) return;
 
       if (e.code === 'BracketLeft' || e.code === 'BracketRight') {

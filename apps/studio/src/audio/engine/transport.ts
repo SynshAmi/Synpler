@@ -40,6 +40,20 @@ class TransportEngine {
   private tapStopResolve: (() => void) | null = null;
 
   private tapPendingStart = false;
+  private externalStopHandlers = new Set<() => void>();
+
+  registerExternalStopHandler(fn: () => void): () => void {
+    this.externalStopHandlers.add(fn);
+    return () => {
+      this.externalStopHandlers.delete(fn);
+    };
+  }
+
+  private stopExternalPlayers(): void {
+    for (const fn of this.externalStopHandlers) {
+      fn();
+    }
+  }
 
   async resetForTest(): Promise<void> {
     this.pause();
@@ -341,6 +355,7 @@ class TransportEngine {
     if (midiTransport.isPlaying()) {
       midiTransport.stop();
     }
+    this.stopExternalPlayers();
     stopAllSamplerVoices(0.008);
     this.stopPreview();
   }
@@ -351,6 +366,7 @@ class TransportEngine {
     const asset = ui.selectedAssetId ? project.assets[ui.selectedAssetId] : undefined;
     if (!asset) return;
 
+    this.stopExternalPlayers();
     this.stopPreview();
     if (this.isPlaying) this.pause();
 
@@ -379,6 +395,7 @@ class TransportEngine {
 
   stopLab(): void {
     const store = useStudioStore.getState();
+    this.stopExternalPlayers();
     const assetId = store.ui.selectedAssetId;
     const region = assetId ? store.ui.labRegionByAsset[assetId] : undefined;
     const resetTarget =

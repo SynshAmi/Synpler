@@ -20,6 +20,8 @@ interface PadEditorPanelProps {
 }
 
 export function PadEditorPanel({ padId }: PadEditorPanelProps) {
+  const beginTransaction = useStudioStore((s) => s.beginTransaction);
+  const commitTransaction = useStudioStore((s) => s.commitTransaction);
   const pad = useStudioStore((s) => s.project.sampler.pads[padId]);
   const assets = useStudioStore((s) => s.project.assets);
   const assetList = Object.values(assets);
@@ -222,6 +224,9 @@ export function PadEditorPanel({ padId }: PadEditorPanelProps) {
             max={6}
             step={0.5}
             value={pad.gainDb}
+            onPointerDown={() => beginTransaction('Adjust pad gain')}
+            onPointerUp={() => commitTransaction()}
+            onPointerCancel={() => commitTransaction()}
             onChange={(e) => updatePadAction(padId, { gainDb: Number(e.target.value) })}
           />
         </label>
@@ -234,6 +239,9 @@ export function PadEditorPanel({ padId }: PadEditorPanelProps) {
             max={1}
             step={0.05}
             value={pad.pan}
+            onPointerDown={() => beginTransaction('Adjust pad pan')}
+            onPointerUp={() => commitTransaction()}
+            onPointerCancel={() => commitTransaction()}
             onChange={(e) => updatePadAction(padId, { pan: Number(e.target.value) })}
           />
         </label>

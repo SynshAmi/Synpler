@@ -30,6 +30,7 @@ export interface UiState {
   selectedTrackId?: string;
   selectedClipIds: string[];
   librarySearch: string;
+  importError?: string;
   saveStatus: SaveStatus;
   saveError?: string;
   transportPlaying: boolean;
@@ -86,9 +87,14 @@ export interface StudioStore {
 
 type AutosaveTrigger = (project: Project) => void;
 let autosaveTrigger: AutosaveTrigger | null = null;
+let tabSwitchStopHandler: (() => void) | null = null;
 
 export function registerAutosaveTrigger(fn: AutosaveTrigger): void {
   autosaveTrigger = fn;
+}
+
+export function registerTabSwitchStopHandler(fn: (() => void) | null): void {
+  tabSwitchStopHandler = fn;
 }
 
 export const useStudioStore = create<StudioStore>((set, get) => ({
@@ -143,6 +149,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
   },
 
   setLoadedProject: (project) => {
+    tabSwitchStopHandler?.();
     set((s) => ({
       project,
       undoState: createInitialUndoState(),
@@ -151,6 +158,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
         selectedAssetId: Object.keys(project.assets)[0],
         selectedTrackId: project.daw.trackOrder[0],
         selectedClipIds: [],
+        importError: undefined,
         transportPlaying: false,
         transportBeat: 0,
         sequencerCurrentStep: null,
@@ -197,5 +205,16 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     return true;
   },
 
-  setUi: (patch) => set((s) => ({ ui: { ...s.ui, ...patch } })),
+  setUi: (patch) => {
+    const prev = get().ui;
+    const leavingTab = patch.activeTab !== undefined && patch.activeTab !== prev.activeTab;
+    const openingProjects =
+      patch.activeScreen !== undefined &&
+      patch.activeScreen === 'projects' &&
+      prev.activeScreen !== 'projects';
+    if (leavingTab || openingProjects) {
+      tabSwitchStopHandler?.();
+    }
+    set((s) => ({ ui: { ...s.ui, ...patch } }));
+  },
 }));

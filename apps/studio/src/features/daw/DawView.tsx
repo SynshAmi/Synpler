@@ -1,5 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useRef, useState } from 'react';
+import { shouldIgnoreStudioShortcut } from '../../app/shortcuts.js';
 import { snapDawBeat, type DawSnapGrid } from '../../audio/dsp/daw-helpers.js';
 import { secToBeats } from '../../audio/dsp/time.js';
 import { transportEngine } from '../../audio/engine/transport.js';
@@ -34,16 +35,6 @@ import { ExportMixDialog } from './ExportMixDialog.js';
 import { resampleLoopToAsset } from './export-mix.js';
 
 const TRACK_HEIGHTS = { S: 56, M: 82, L: 114 } as const;
-
-function isEditable(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  return (
-    target.tagName === 'INPUT' ||
-    target.tagName === 'TEXTAREA' ||
-    target.tagName === 'SELECT' ||
-    target.isContentEditable
-  );
-}
 
 export function DawView() {
   const project = useStudioStore((s) => s.project);
@@ -85,7 +76,7 @@ export function DawView() {
   // DAW keyboard shortcuts (S split, Ctrl+D duplicate, Ctrl+C/V copy/paste, Delete)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isEditable(e.target)) return;
+      if (shouldIgnoreStudioShortcut(e.target)) return;
       const store = useStudioStore.getState();
       if (store.ui.activeTab !== 'daw') return;
 

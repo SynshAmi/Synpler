@@ -30,6 +30,7 @@ export function StemPreviewMixer({ stems }: StemPreviewMixerProps) {
   const liveNodesRef = useRef<
     Array<{ id: string; source: AudioBufferSourceNode; gain: GainNode }>
   >([]);
+  const stemIdsKey = stems.map((s) => s.id).join(',');
 
   const stopMixer = () => {
     for (const item of liveNodesRef.current) {
@@ -45,9 +46,20 @@ export function StemPreviewMixer({ stems }: StemPreviewMixerProps) {
     setPlaying(false);
   };
 
+  const stopMixerRef = useRef(stopMixer);
+  stopMixerRef.current = stopMixer;
+
   useEffect(() => {
-    return () => stopMixer();
-  }, [stems.length]);
+    const unregister = transportEngine.registerExternalStopHandler(() => stopMixerRef.current());
+    return () => {
+      unregister();
+      stopMixerRef.current();
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => stopMixerRef.current();
+  }, [stemIdsKey]);
 
   const anySolo = stems.some((s) => channels[s.id]?.solo);
 
@@ -63,6 +75,11 @@ export function StemPreviewMixer({ stems }: StemPreviewMixerProps) {
   if (stems.length === 0) return null;
 
   const startMixer = async () => {
+    transportEngine.pause();
+    transportEngine.stopPreview();
+    if (useStudioStore.getState().ui.transportPlaying) {
+      transportEngine.pauseLab();
+    }
     stopMixer();
     const ctx = await ensureAudioContextRunning();
     const { moduleBus } = await transportEngine.getModuleBuses();

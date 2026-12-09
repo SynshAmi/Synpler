@@ -83,34 +83,59 @@ export function PianoRollCanvas({
     el.scrollTop = Math.max(0, c4Row * rowHeight);
   }, [clip.id, rowHeight]);
 
+  const latestRef = useRef({
+    clip,
+    snap,
+    pxPerBeat,
+    rowHeight,
+    totalBeats,
+    gridWidth,
+    gridHeight,
+    onSelectNoteIds,
+  });
+  latestRef.current = {
+    clip,
+    snap,
+    pxPerBeat,
+    rowHeight,
+    totalBeats,
+    gridWidth,
+    gridHeight,
+    onSelectNoteIds,
+  };
+
   useEffect(() => {
     const onMouseMove = (e: MouseEvent) => {
       const drag = dragRef.current;
       const grid = gridRef.current;
       if (!drag || !grid) return;
 
+      const cur = latestRef.current;
       const rect = grid.getBoundingClientRect();
       if (drag.kind === 'move') {
-        const deltaBeatsRaw = (e.clientX - drag.originX) / pxPerBeat;
-        const deltaPitch = -Math.round((e.clientY - drag.originY) / rowHeight);
+        const deltaBeatsRaw = (e.clientX - drag.originX) / cur.pxPerBeat;
+        const deltaPitch = -Math.round((e.clientY - drag.originY) / cur.rowHeight);
         const patches = drag.initialPositions.map((init) => ({
           id: init.id,
           startBeat: snapBeatValue(
-            Math.max(0, Math.min(totalBeats - 0.0625, init.startBeat + deltaBeatsRaw)),
-            snap,
+            Math.max(0, Math.min(cur.totalBeats - 0.0625, init.startBeat + deltaBeatsRaw)),
+            cur.snap,
           ),
           pitch: Math.max(MIN_PITCH, Math.min(MAX_PITCH, init.pitch + deltaPitch)),
         }));
-        updateMidiNotesAction(clip.id, patches, 'Move MIDI note');
+        updateMidiNotesAction(cur.clip.id, patches, 'Move MIDI note');
       } else if (drag.kind === 'resize') {
-        const deltaBeats = (e.clientX - drag.originX) / pxPerBeat;
+        const deltaBeats = (e.clientX - drag.originX) / cur.pxPerBeat;
         const rawEnd = drag.startBeat + drag.initialDur + deltaBeats;
-        const snappedEnd = Math.max(drag.startBeat + 0.0625, snapBeatValue(rawEnd, snap));
-        const nextDur = Math.max(0.0625, Math.min(totalBeats - drag.startBeat, snappedEnd - drag.startBeat));
-        updateMidiNotesAction(clip.id, [{ id: drag.noteId, durationBeats: nextDur }], 'Resize MIDI note');
+        const snappedEnd = Math.max(drag.startBeat + 0.0625, snapBeatValue(rawEnd, cur.snap));
+        const nextDur = Math.max(
+          0.0625,
+          Math.min(cur.totalBeats - drag.startBeat, snappedEnd - drag.startBeat),
+        );
+        updateMidiNotesAction(cur.clip.id, [{ id: drag.noteId, durationBeats: nextDur }], 'Resize MIDI note');
       } else if (drag.kind === 'marquee') {
-        const curX = Math.max(0, Math.min(gridWidth, e.clientX - rect.left));
-        const curY = Math.max(0, Math.min(gridHeight, e.clientY - rect.top));
+        const curX = Math.max(0, Math.min(cur.gridWidth, e.clientX - rect.left));
+        const curY = Math.max(0, Math.min(cur.gridHeight, e.clientY - rect.top));
         drag.curX = curX;
         drag.curY = curY;
         const left = Math.min(drag.originX, curX);
@@ -119,11 +144,11 @@ export function PianoRollCanvas({
         const height = Math.abs(curY - drag.originY);
         setMarqueeRect({ left, top, width, height });
 
-        const b0 = left / pxPerBeat;
-        const b1 = (left + width) / pxPerBeat;
-        const pHigh = MAX_PITCH - Math.floor(top / rowHeight);
-        const pLow = MAX_PITCH - Math.floor((top + height) / rowHeight);
-        const hits = clip.notes
+        const b0 = left / cur.pxPerBeat;
+        const b1 = (left + width) / cur.pxPerBeat;
+        const pHigh = MAX_PITCH - Math.floor(top / cur.rowHeight);
+        const pLow = MAX_PITCH - Math.floor((top + height) / cur.rowHeight);
+        const hits = cur.clip.notes
           .filter(
             (n) =>
               n.pitch >= pLow &&
@@ -132,7 +157,7 @@ export function PianoRollCanvas({
               n.startBeat <= b1,
           )
           .map((n) => n.id);
-        onSelectNoteIds(hits);
+        cur.onSelectNoteIds(hits);
       }
     };
 
@@ -151,7 +176,7 @@ export function PianoRollCanvas({
       window.removeEventListener('mousemove', onMouseMove);
       window.removeEventListener('mouseup', onMouseUp);
     };
-  }, [clip.id, clip.notes, gridHeight, gridWidth, onSelectNoteIds, pxPerBeat, rowHeight, snap, totalBeats]);
+  }, []);
 
   const handleGridMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
     if (e.button !== 0 || e.target !== gridRef.current) return;
