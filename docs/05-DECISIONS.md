@@ -108,14 +108,14 @@ Consequences / trade-offs: GitHub always reflects current architecture, decision
 
 ### D-047 — Automated Antigravity ↔ ChatGPT PR handshake architecture
 2026-12-09 · Proposed · H0–H3
-Context: GitHub repo `SynshAmi/Synpler` is public and uses `object-format=sha256` (64-char commit SHAs). Antigravity has local `agy.exe` headless CLI (`--print`) with no inbound cloud webhook receiver.
+Context: GitHub repo `SynshAmi/Synpler` is public and uses `object-format=sha256` (64-char commit SHAs). PR reviews are performed by ChatGPT in the owner's conversation using its GitHub access rather than a separate OpenAI API pipeline. Antigravity runs locally via `agy.exe` (`--print`).
 Decision:
-1. Run CI (`ci.yml`: `pnpm check`, `pnpm build`, `ruff`, fast ML `pytest`) and an independent OpenAI Responses API reviewer (`ai-review.yml` + `.github/scripts/ai-review.mjs`) in GitHub Actions strictly guarded to internal non-fork PRs authored by `SynshAmi`.
-2. Enforce a structured JSON review schema (`approve` vs `request_changes`, `docs_in_sync`, `requires_owner_approval`) driving a `chatgpt-review` Check Run and `<!-- synpler-chatgpt-review:v1 ... -->` comment marker.
-3. Run an outbound polling script locally on Windows (`tools/handshake/watch.mjs`) via `gh` CLI that invokes `agy.exe --print --mode accept-edits` when actionable findings/CI failures appear, capped at `MAX_ROUNDS=5`, skipping any PR labeled `needs-owner-approval`.
+1. Run `.github/workflows/ci.yml` (`pnpm check`, `pnpm build`, `ruff check services/ml`, `pytest -m "not slow"`) as the automated code-quality gate on internal PRs authored by `SynshAmi`.
+2. ChatGPT posts independent PR reviews/comments directly to GitHub containing a structured `<!-- synpler-review:v1 {...} -->` JSON payload tied to the exact PR `headSha`.
+3. Local Windows orchestrator (`tools/handshake/watch.mjs`) polls GitHub via `gh` CLI (checking PR reviews, PR comments, and CI status checks), strictly accepts markers only from `SYNPLER_TRUSTED_REVIEWERS` (`SynshAmi` default), rejects stale SHAs, enforces a per-PR execution lock (`.work/locks/pr-<num>.lock`), caps automated fix rounds at `5`, pauses on `needs-owner-approval` / protected paths / `requiresOwnerApproval`, invokes `agy.exe --print --mode accept-edits`, and **never auto-merges** (`ready_for_manual_merge` awaits owner confirmation during validation).
 4. Local Chrome Playwright (`tests/browser/`) and RTX 4050 Demucs suites remain local pre-push gates since hosted GitHub runners lack local GPU/hardware.
-Alternatives considered: Native Codex GitHub App prose reviews (unverified on SHA-256 repos and lacks deterministic machine-readable status gates) or exposing local webhooks via public tunnels (unnecessary attack surface).
-Consequences / trade-offs: Requires `gh auth login`, a `main` branch Ruleset, and an `OPENAI_API_KEY` GitHub Actions secret; zero idle LLM cost and strict protection against fork secret/prompt-injection abuse.
+Alternatives considered: GitHub Actions OpenAI API workflow (rejected by owner in favor of direct ChatGPT conversation review via GitHub) or auto-merging on approval (deferred until manual validation passes).
+Consequences / trade-offs: Requires zero API keys or billing setup; requires `gh auth login`, a `main` branch protection rule, and ChatGPT (or owner posting on ChatGPT's behalf if GitHub write is unavailable) to post the `synpler-review:v1` marker block matching `headSha`.
 
 ---
 

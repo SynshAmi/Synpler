@@ -51,8 +51,8 @@ Maintained by Antigravity. Update at the end of every working session and milest
 
 | ID | Milestone | State | Summary / Evidence | Next / Blocker |
 |---|---|---|---|---|
-| H0 | Tooling & branch rules | In progress | `gh` CLI (`2.106.1`) & `agy.exe` (`1.5.26`) installed; docs & rules (`D-046`, `D-047`) committed on `feat/handshake-automation`. | Pending `gh auth login`, GitHub `main` Ruleset, and `OPENAI_API_KEY` secret. |
-| H1 | CI workflow | Implemented (branch) | `.github/workflows/ci.yml` (`pnpm check`, `pnpm build`, `ruff`, fast ML `pytest`, non-fork author guard). | Pending push & green check on first PR. |
-| H2 | ChatGPT PR reviewer | Implemented (branch) | `.github/workflows/ai-review.yml` + `.github/scripts/ai-review.mjs` (OpenAI Responses API structured review, `chatgpt-review` check run, `needs-owner-approval` labeler). | Pending `OPENAI_API_KEY` GitHub secret. |
-| H3 | Local Windows orchestrator | Implemented (branch) | `tools/handshake/{lib.mjs,watch.mjs}` + unit tests (`handshake.test.ts` validating SHA-256 hashes, review markers, round caps, protected paths). | Pending live end-to-end test in H4. |
-| H4 | End-to-end handshake dry run | Not started | Full PR → review → Antigravity auto-fix → approval → merge dry run. | Awaits H0 credentials/secrets. |
+| H0 | Tooling & branch rules | In progress | `gh` CLI (`2.106.1`) & `agy.exe` (`1.5.26`) installed; docs & rules (`D-046`, `D-047`, `docs/04-ENGINEERING.md` §6.5) updated on `feat/handshake-automation`. | Owner completes `gh auth login` and configures `main` branch protection rule. |
+| H1 | CI code-quality gate | Implemented (branch) | `.github/workflows/ci.yml` (`pnpm check`, `pnpm build`, `ruff`, fast ML `pytest`, 15/10-min timeouts, non-fork `SynshAmi` guard). | Pending PR #1 creation to observe green checks on GitHub. |
+| H2 | ChatGPT review protocol | Implemented (branch) | Structured `<!-- synpler-review:v1 ... -->` review marker schema documented; OpenAI API workflow removed. | Verify ChatGPT GitHub write posting on PR #1 (or add bot login to `SYNPLER_TRUSTED_REVIEWERS` if separate). |
+| H3 | Local Windows watcher | Implemented (branch) | `tools/handshake/{lib.mjs,watch.mjs,lib.test.mjs}` (`node --test` tests covering marker parsing, trusted reviewer allowlist, stale-SHA rejection, failed CI, 5-round cap, per-PR lockfile, owner-approval pause, no auto-merge). | Pending live end-to-end test in H4. |
+| H4 | End-to-end handshake dry run | Not started | Full PR → CI → ChatGPT review → Antigravity fix → re-review → manual merge validation. | Awaits H0 auth & PR #1 creation. |

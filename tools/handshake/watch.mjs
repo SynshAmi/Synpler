@@ -4,12 +4,16 @@ import path from 'node:path';
 import {
   DEFAULT_MAX_ROUNDS,
   REPO_SLUG,
+  acquirePrLock,
   buildFixPrompt,
   classifyPrAction,
+  getTrustedReviewers,
   isValidGitSha,
+  releasePrLock,
 } from './lib.mjs';
 
 const STATE_PATH = path.resolve(process.cwd(), '.work/handshake-state.json');
+const LOCK_DIR = path.resolve(process.cwd(), '.work/locks');
 
 function resolveExe(candidates, fallbackName) {
   for (const p of candidates) {
@@ -33,13 +37,11 @@ function parseArgs(argv) {
     once: false,
     intervalSec: 60,
     maxRounds: DEFAULT_MAX_ROUNDS,
-    autoMerge: false,
     dryRun: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--once') opts.once = true;
-    else if (a === '--auto-merge') opts.autoMerge = true;
     else if (a === '--dry-run') opts.dryRun = true;
     else if (a === '--interval' && argv[i + 1]) opts.intervalSec = Math.max(15, Number(argv[++i]) || 60);
     else if (a === '--max-rounds' && argv[i + 1]) opts.maxRounds = Math.max(1, Number(argv[++i]) || 5);
@@ -74,6 +76,7 @@ function ensureCleanGitTree() {
 
 async function pollOnce(opts) {
   const state = loadState();
+  const trustedReviewers = getTrustedReviewers();
   const prs = ghJson([
     'pr',
     'list',
@@ -96,23 +99,47 @@ async function pollOnce(opts) {
       continue;
     }
 
-    const detail = ghJson([
-      'api',
-      `repos/${REPO_SLUG}/pulls/${pr.number}/reviews`,
-    ]);
+    const [reviews, comments, files] = [
+      ghJson(['api', `repos/${REPO_SLUG}/pulls/${pr.number}/reviews`]),
+      ghJson(['api', `repos/${REPO_SLUG}/issues/${pr.number}/comments`]),
+      ghJson(['api', `repos/${REPO_SLUG}/pulls/${pr.number}/files?per_page=100`]),
+    ];
+
+    const reviewItems = [
+      ...(Array.isArray(reviews) ? reviews : []),
+      ...(Array.isArray(comments) ? comments : []),
+    ];
+    const changedFiles = Array.isArray(files) ? files.map((f) => f.filename) : [];
+
     const prKey = String(pr.number);
     const entry = state.prs[prKey] || { rounds: 0, lastHandledSha: null };
-    const decision = classifyPrAction(pr, Array.isArray(detail) ? detail : [], entry, opts.maxRounds);
+    const decision = classifyPrAction({
+      pr,
+      reviewItems,
+      changedFiles,
+      stateEntry: entry,
+      maxRounds: opts.maxRounds,
+      trustedReviewers,
+    });
 
-    console.log(`[handshake] PR #${pr.number} (${pr.headRefName}): ${decision.action} — ${decision.reason}`);
+    console.log(
+      `[handshake] PR #${pr.number} (${pr.headRefName}): ${decision.action} — ${decision.reason}`,
+    );
 
-    if (decision.action === 'fix') {
-      if (opts.dryRun) {
-        console.log(`[dry-run] Would invoke ${AGY_EXE} on PR #${pr.number}`);
-        continue;
-      }
+    if (decision.action !== 'fix') {
+      continue;
+    }
 
+    if (opts.dryRun) {
+      console.log(`[dry-run] Would lock PR #${pr.number} and invoke ${AGY_EXE}`);
+      continue;
+    }
+
+    let lockPath = null;
+    try {
+      lockPath = acquirePrLock(LOCK_DIR, pr.number, pr.headRefOid);
       ensureCleanGitTree();
+
       execFileSync('git', ['fetch', 'origin', pr.headRefName], { stdio: 'inherit' });
       execFileSync('git', ['checkout', pr.headRefName], { stdio: 'inherit' });
       execFileSync('git', ['pull', '--ff-only', 'origin', pr.headRefName], { stdio: 'inherit' });
@@ -121,7 +148,7 @@ async function pollOnce(opts) {
       const res = spawnSync(
         AGY_EXE,
         ['--print', '--mode', 'accept-edits', '--output-format', 'text', prompt],
-        { stdio: 'inherit' },
+        { stdio: 'inherit', shell: false },
       );
 
       entry.lastHandledSha = pr.headRefOid;
@@ -130,16 +157,8 @@ async function pollOnce(opts) {
       entry.lastExitCode = res.status;
       state.prs[prKey] = entry;
       saveState(state);
-    } else if (decision.action === 'merge' && opts.autoMerge) {
-      if (opts.dryRun) {
-        console.log(`[dry-run] Would merge PR #${pr.number} cleanly via squash`);
-        continue;
-      }
-      execFileSync(
-        GH_EXE,
-        ['pr', 'merge', String(pr.number), '--repo', REPO_SLUG, '--squash', '--delete-branch'],
-        { stdio: 'inherit' },
-      );
+    } finally {
+      releasePrLock(lockPath);
     }
   }
 }

@@ -171,6 +171,37 @@ Chrome → `chrome://extensions` → Developer mode → **Load unpacked** → `a
 
 Demucs downloads model weights on first use into the Torch hub cache (`TORCH_HOME`). The first separation therefore takes longer and needs internet once; afterwards it works offline.
 
+### 6.5 PR Workflow & ChatGPT Review Protocol
+
+All work lands via feature branches and Pull Requests targeting `main`. CI (`.github/workflows/ci.yml`) runs TypeScript typechecking, ESLint, Vitest unit tests, `tools/handshake/lib.test.mjs`, production builds, `ruff`, and fast ML tests on every internal PR authored by `SynshAmi`.
+
+Independent PR reviews are performed directly by ChatGPT via its GitHub integration and posted as a PR review or PR comment containing a structured HTML marker targeting the exact PR head commit SHA:
+
+```markdown
+<!-- synpler-review:v1
+{
+  "headSha": "<exact 40-char or 64-char PR head SHA>",
+  "verdict": "approve" | "request_changes",
+  "requiresOwnerApproval": false,
+  "ownerApprovalReason": null,
+  "docsInSync": true,
+  "summary": "Brief summary of findings or approval.",
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "blocking" | "non_blocking",
+      "file": "path/to/file.ts",
+      "line": 42,
+      "issue": "What is wrong",
+      "expectedFix": "Concrete fix required"
+    }
+  ]
+}
+-->
+```
+
+Run the local Windows PR watcher (`node tools/handshake/watch.mjs --once` or continuous polling) to automatically react to failed CI or trusted `request_changes` reviews using `agy.exe`. The watcher enforces a trusted reviewer allowlist (`SynshAmi` by default, configurable via `SYNPLER_TRUSTED_REVIEWERS`), stale-SHA rejection, per-PR lockfiles, a 5-round cap, protected-file/owner-approval pauses, and **never auto-merges**.
+
 ---
 
 ## 7. Deployment

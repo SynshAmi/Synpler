@@ -34,13 +34,10 @@ export default tseslint.config(
     },
   },
   {
-    files: ['.github/scripts/**/*.mjs', 'tools/**/*.mjs'],
+    files: ['tools/**/*.mjs'],
     languageOptions: {
       globals: {
-        Buffer: 'readonly',
-        URL: 'readonly',
         console: 'readonly',
-        fetch: 'readonly',
         process: 'readonly',
         setTimeout: 'readonly',
       },
