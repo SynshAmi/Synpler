@@ -18,6 +18,104 @@ export function snapDawBeat(beat: number, snap: DawSnapGrid): number {
   return Math.round((Math.round(safe / step) * step) * 1000) / 1000;
 }
 
+export function computeSnappedClipTrimLeft(params: {
+  origStartBeat: number;
+  origSourceStartSec: number;
+  origSourceEndSec: number;
+  dxBeats: number;
+  bpm: number;
+  snap: DawSnapGrid;
+  loop?: boolean;
+  minClipSec?: number;
+}): { startBeat: number; sourceStartSec: number } {
+  const {
+    origStartBeat,
+    origSourceStartSec,
+    origSourceEndSec,
+    dxBeats,
+    bpm,
+    snap,
+    loop = false,
+    minClipSec = 0.05,
+  } = params;
+  const maxLeftBeats = (origSourceStartSec * bpm) / 60;
+  const minAllowedStartBeat = Math.max(0, origStartBeat - maxLeftBeats);
+  const maxAllowedStartBeat = loop
+    ? Math.max(minAllowedStartBeat, origStartBeat + 64)
+    : Math.max(
+        minAllowedStartBeat,
+        origStartBeat + (Math.max(0, origSourceEndSec - origSourceStartSec - minClipSec) * bpm) / 60,
+      );
+
+  const snappedTarget = snapDawBeat(origStartBeat + dxBeats, snap);
+  const startBeat =
+    Math.round(Math.max(minAllowedStartBeat, Math.min(maxAllowedStartBeat, snappedTarget)) * 1000) /
+    1000;
+  const deltaSec = ((startBeat - origStartBeat) * 60) / bpm;
+  const maxSourceStart = Math.max(0, origSourceEndSec - minClipSec);
+  const sourceStartSec = Math.max(0, Math.min(maxSourceStart, origSourceStartSec + deltaSec));
+  return { startBeat, sourceStartSec };
+}
+
+export function computeSnappedClipTrimRight(params: {
+  origStartBeat: number;
+  origSourceStartSec: number;
+  origSourceEndSec: number;
+  origLoopLengthBeats: number;
+  assetDurationSec?: number;
+  dxBeats: number;
+  bpm: number;
+  snap: DawSnapGrid;
+  loop: boolean;
+  minClipSec?: number;
+}): { loopLengthBeats?: number; sourceEndSec?: number } {
+  const {
+    origStartBeat,
+    origSourceStartSec,
+    origSourceEndSec,
+    origLoopLengthBeats,
+    assetDurationSec,
+    dxBeats,
+    bpm,
+    snap,
+    loop,
+    minClipSec = 0.05,
+  } = params;
+
+  if (loop) {
+    const rawEndBeat = origStartBeat + origLoopLengthBeats + dxBeats;
+    const snappedEndBeat = snapDawBeat(rawEndBeat, snap);
+    const minLoopBeats = snap === 'bar' ? 4 : snap === 'beat' ? 1 : 0.25;
+    const loopLengthBeats =
+      Math.round(Math.max(minLoopBeats, snappedEndBeat - origStartBeat) * 1000) / 1000;
+    return { loopLengthBeats };
+  }
+
+  const origDurBeats = (Math.max(minClipSec, origSourceEndSec - origSourceStartSec) * bpm) / 60;
+  const rawEndBeat = origStartBeat + origDurBeats + dxBeats;
+  const minEndBeat = origStartBeat + (minClipSec * bpm) / 60;
+  const maxSec = assetDurationSec ?? origSourceEndSec;
+  const maxDurBeats = (Math.max(minClipSec, maxSec - origSourceStartSec) * bpm) / 60;
+  const maxEndBeat = origStartBeat + maxDurBeats;
+
+  let snappedEndBeat = snapDawBeat(rawEndBeat, snap);
+  if (snappedEndBeat < minEndBeat) {
+    if (snap === 'off') {
+      snappedEndBeat = minEndBeat;
+    } else {
+      const step = SNAP_STEPS[snap];
+      snappedEndBeat = Math.min(maxEndBeat, Math.ceil(minEndBeat / step) * step);
+    }
+  }
+  const clampedEndBeat = Math.max(minEndBeat, Math.min(maxEndBeat, snappedEndBeat));
+  const nextDurSec = ((clampedEndBeat - origStartBeat) * 60) / bpm;
+  const sourceEndSec = Math.max(
+    origSourceStartSec + minClipSec,
+    Math.min(maxSec, origSourceStartSec + nextDurSec),
+  );
+  return { sourceEndSec };
+}
+
 export interface FxPreset {
   id: string;
   name: string;

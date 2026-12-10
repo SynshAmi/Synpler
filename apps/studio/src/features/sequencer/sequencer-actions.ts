@@ -64,6 +64,7 @@ export async function auditionSeqRow(row: SeqRow): Promise<void> {
       slicesByAsset: project.sampler.slicesByAsset,
       destination: moduleBus,
       when: now,
+      playbackMode: project.sampler.playbackMode ?? 'poly',
     });
   } else if (row.source.kind === 'asset') {
     const asset = project.assets[row.source.assetId];

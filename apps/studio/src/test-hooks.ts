@@ -291,6 +291,7 @@ export function installTestHooks(): void {
         slicesByAsset: store.project.sampler.slicesByAsset,
         masterGainDb: store.project.daw.masterGainDb,
         seamlessSecondPass,
+        playbackMode: store.project.sampler.playbackMode ?? 'poly',
       });
       return {
         sampleRate: buf.sampleRate,
@@ -309,6 +310,7 @@ export function installTestHooks(): void {
         assets: store.project.assets,
         slicesByAsset: store.project.sampler.slicesByAsset,
         destination: buses.moduleBus,
+        playbackMode: store.project.sampler.playbackMode ?? 'poly',
       });
     },
     getActiveSamplerVoiceCount: () => getActiveSamplerVoiceCount(),

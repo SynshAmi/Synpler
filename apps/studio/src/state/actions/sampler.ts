@@ -22,6 +22,12 @@ export function setSamplerSnapToZeroAction(snap: boolean): void {
   });
 }
 
+export function setSamplerPlaybackModeAction(mode: 'poly' | 'mono'): void {
+  useStudioStore.getState().mutateProject(`Set sampler playback mode (${mode})`, (draft) => {
+    draft.sampler.playbackMode = mode;
+  });
+}
+
 export function addOrReplaceSlicesAction(
   assetId: string,
   slices: Array<{ startSec: number; endSec: number; name?: string }>,

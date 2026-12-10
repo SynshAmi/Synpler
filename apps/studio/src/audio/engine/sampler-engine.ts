@@ -263,8 +263,10 @@ export async function triggerLivePad(params: {
   when?: number;
   seedKey?: string;
   expectedEpoch?: number;
+  playbackMode?: 'poly' | 'mono';
 }): Promise<void> {
   const { projectId, pad, assets, slicesByAsset, destination, seedKey } = params;
+  const playbackMode = params.playbackMode ?? 'poly';
   const myEpoch = params.expectedEpoch ?? stopEpoch;
   if (myEpoch !== stopEpoch) return;
   const ctx = await ensureAudioContextRunning();
@@ -286,14 +288,20 @@ export async function triggerLivePad(params: {
   const resolved = resolvePadSourceRegion(pad, assets, slicesByAsset, seedKey);
   if (!resolved) return;
 
-  // Enforce mono retrigger & choke groups cleanly BEFORE starting new voice
+  // Enforce global mono mode, same-pad mono retrigger, and choke groups cleanly BEFORE starting new voice
+  let stoppedAny = false;
   for (const v of Array.from(activeVoices)) {
     if (v.stopping) continue;
-    if (!pad.poly && v.padId === pad.id) {
+    if (playbackMode === 'mono' || (!pad.poly && v.padId === pad.id)) {
       v.fadeOut(when, 0.005);
+      stoppedAny = true;
     } else if (pad.chokeGroup > 0 && v.chokeGroup === pad.chokeGroup) {
       v.fadeOut(when, 0.01);
+      stoppedAny = true;
     }
+  }
+  if (stoppedAny) {
+    notifySounding();
   }
 
   let buffer: AudioBuffer;
@@ -433,8 +441,10 @@ export async function renderSamplerPatternOffline(params: {
   slicesByAsset: Record<string, Slice[]>;
   masterGainDb?: number;
   seamlessSecondPass?: boolean;
+  playbackMode?: 'poly' | 'mono';
 }): Promise<AudioBuffer> {
   const { projectId, pattern, bpm, pads, assets, slicesByAsset } = params;
+  const playbackMode = params.playbackMode ?? 'poly';
   const sr = 48000;
   const patternBeats = pattern.lengthBars * 4;
   const patternDurSec = beatsToSec(patternBeats, bpm);
@@ -502,7 +512,7 @@ export async function renderSamplerPatternOffline(params: {
       const when = beatsToSec(passBeatOffset + qBeat, bpm);
       for (const prev of scheduledVoices) {
         if (prev.stopping) continue;
-        if (!pad.poly && prev.padId === pad.id) {
+        if (playbackMode === 'mono' || (!pad.poly && prev.padId === pad.id)) {
           prev.fadeOut(when, 0.005);
         } else if (pad.chokeGroup > 0 && prev.chokeGroup === pad.chokeGroup) {
           prev.fadeOut(when, 0.01);

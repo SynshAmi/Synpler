@@ -3,6 +3,8 @@ import WaveSurfer from 'wavesurfer.js';
 import RegionsPlugin, { type Region } from 'wavesurfer.js/dist/plugins/regions.esm.js';
 import { computePeaks, deserializePeaks, peaksToWaveSurferChannels } from '../../audio/dsp/peaks.js';
 import { bufferCache } from '../../audio/engine/buffer-cache.js';
+import { ensureAudioContextRunning } from '../../audio/engine/context.js';
+import { transportEngine } from '../../audio/engine/transport.js';
 import { setSamplerSourceAction } from '../../state/actions/lab.js';
 import {
   assignSlicesToPadsAction,
@@ -67,9 +69,68 @@ export function SourceSliceView({
   const [equalCount, setEqualCount] = useState<2 | 4 | 8 | 16 | 32>(8);
   const [gridSubdiv, setGridSubdiv] = useState<0.25 | 1 | 2 | 4>(1);
   const [sensitivity, setSensitivity] = useState(0.5);
+  const [playingPreviewKey, setPlayingPreviewKey] = useState<string | null>(null);
+  const previewSourceRef = useRef<{ source: AudioBufferSourceNode; gain: GainNode } | null>(null);
+  const previewReqIdRef = useRef(0);
+
+  const stopAudioPreview = () => {
+    previewReqIdRef.current++;
+    const active = previewSourceRef.current;
+    previewSourceRef.current = null;
+    if (active) {
+      try {
+        active.gain.gain.setValueAtTime(active.gain.gain.value, active.gain.context.currentTime);
+        active.gain.gain.linearRampToValueAtTime(0, active.gain.context.currentTime + 0.015);
+        active.source.stop(active.gain.context.currentTime + 0.02);
+      } catch {
+        try {
+          active.source.stop();
+        } catch {
+          // Ignore already stopped
+        }
+      }
+    }
+    setPlayingPreviewKey(null);
+  };
+
+  const toggleAudioPreview = async (key: string, startSec: number, endSec: number) => {
+    if (!sourceAsset) return;
+    if (playingPreviewKey === key) {
+      stopAudioPreview();
+      return;
+    }
+    stopAudioPreview();
+    const myReq = ++previewReqIdRef.current;
+    const ctx = await ensureAudioContextRunning();
+    if (myReq !== previewReqIdRef.current) return;
+    const { moduleBus } = await transportEngine.getModuleBuses();
+    if (myReq !== previewReqIdRef.current) return;
+    const buf = await bufferCache.getBuffer(projectId, sourceAsset);
+    if (myReq !== previewReqIdRef.current) return;
+
+    const safeStart = Math.max(0, Math.min(buf.duration - 0.01, startSec));
+    const safeEnd = Math.max(safeStart + 0.01, Math.min(buf.duration, endSec));
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const gain = ctx.createGain();
+    gain.gain.value = 0.9;
+    src.connect(gain);
+    gain.connect(moduleBus);
+    previewSourceRef.current = { source: src, gain };
+    setPlayingPreviewKey(key);
+    src.onended = () => {
+      if (previewSourceRef.current?.source === src) {
+        previewSourceRef.current = null;
+        setPlayingPreviewKey((curr) => (curr === key ? null : curr));
+      }
+    };
+    src.start(ctx.currentTime, safeStart, safeEnd - safeStart);
+  };
 
   useEffect(() => {
     setDraftRange(null);
+    stopAudioPreview();
+    return () => stopAudioPreview();
   }, [sourceAsset?.id]);
 
   const clearDraftSelection = () => {
@@ -276,7 +337,24 @@ export function SourceSliceView({
         </div>
 
         {sourceAsset && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
+            <button
+              type="button"
+              data-testid="sampler-preview-source-btn"
+              onClick={() => void toggleAudioPreview('source', 0, sourceAsset.durationSec)}
+              style={{
+                fontSize: 12,
+                padding: '3px 9px',
+                borderColor:
+                  playingPreviewKey === 'source'
+                    ? 'var(--accent-sampler)'
+                    : 'var(--border-subtle)',
+                background:
+                  playingPreviewKey === 'source' ? 'rgba(245, 165, 36, 0.16)' : undefined,
+              }}
+            >
+              {playingPreviewKey === 'source' ? '■ Stop Sample' : '▶ Preview Sample'}
+            </button>
             <span>Zoom</span>
             <input
               type="range"
@@ -442,25 +520,67 @@ export function SourceSliceView({
               data-testid="sampler-slice-list"
               style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}
             >
-              {slices.map((sl, idx) => (
-                <button
-                  key={sl.id}
-                  type="button"
-                  draggable
-                  onDragStart={(e) => {
-                    e.dataTransfer.setData('application/x-synpler-slice', JSON.stringify(sl));
-                  }}
-                  onClick={() => onSelectSlice(sl.id)}
-                  style={{
-                    fontSize: 11,
-                    padding: '3px 8px',
-                    borderColor:
-                      selectedSliceId === sl.id ? 'var(--accent-sampler)' : 'var(--border-subtle)',
-                  }}
-                >
-                  #{idx + 1} ({sl.startSec.toFixed(2)}–{sl.endSec.toFixed(2)}s)
-                </button>
-              ))}
+              {slices.map((sl, idx) => {
+                const slicePreviewKey = `slice:${sl.id}`;
+                const isPreviewing = playingPreviewKey === slicePreviewKey;
+                return (
+                  <div
+                    key={sl.id}
+                    draggable
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData('application/x-synpler-slice', JSON.stringify(sl));
+                    }}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      borderRadius: 6,
+                      border: `1px solid ${
+                        selectedSliceId === sl.id
+                          ? 'var(--accent-sampler)'
+                          : 'var(--border-subtle)'
+                      }`,
+                      background: isPreviewing ? 'rgba(245, 165, 36, 0.14)' : 'var(--bg-2)',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      data-testid={`sampler-preview-slice-${idx}`}
+                      title={`Audition ${sl.name ?? `Slice ${idx + 1}`}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSelectSlice(sl.id);
+                        void toggleAudioPreview(slicePreviewKey, sl.startSec, sl.endSec);
+                      }}
+                      style={{
+                        fontSize: 11,
+                        padding: '3px 6px',
+                        border: 'none',
+                        borderRight: '1px solid var(--border-subtle)',
+                        borderRadius: 0,
+                        background: 'transparent',
+                        color: isPreviewing ? 'var(--accent-sampler)' : 'var(--text-primary)',
+                      }}
+                    >
+                      {isPreviewing ? '■' : '▶'}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid={`sampler-slice-pill-${idx}`}
+                      onClick={() => onSelectSlice(sl.id)}
+                      style={{
+                        fontSize: 11,
+                        padding: '3px 8px',
+                        border: 'none',
+                        borderRadius: 0,
+                        background: 'transparent',
+                      }}
+                    >
+                      #{idx + 1} ({sl.startSec.toFixed(2)}–{sl.endSec.toFixed(2)}s)
+                    </button>
+                  </div>
+                );
+              })}
 
               {selectedSlice && (
                 <>

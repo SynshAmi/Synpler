@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   FX_PRESETS,
+  computeSnappedClipTrimLeft,
+  computeSnappedClipTrimRight,
   computeTempoMatchRatio,
   snapDawBeat,
   trimRenderTailFrames,
@@ -47,5 +49,86 @@ describe('M5 DAW helpers', () => {
       'Big room',
       'Warm',
     ]);
+  });
+
+  it('snaps left and right clip trimming consistently on bar, beat, and off grids', () => {
+    // At 120 BPM, 1 beat = 0.5s, 1 bar = 2.0s.
+    // Right trim non-looped clip onto Beat grid
+    const rightBeat = computeSnappedClipTrimRight({
+      origStartBeat: 0,
+      origSourceStartSec: 0,
+      origSourceEndSec: 2, // 4 beats
+      origLoopLengthBeats: 4,
+      assetDurationSec: 8,
+      dxBeats: 1.35,
+      bpm: 120,
+      snap: 'beat',
+      loop: false,
+    });
+    expect(rightBeat.sourceEndSec).toBeCloseTo(2.5, 4); // Beat 5 (2.5s)
+
+    // Right trim non-looped clip onto Bar grid
+    const rightBar = computeSnappedClipTrimRight({
+      origStartBeat: 0,
+      origSourceStartSec: 0,
+      origSourceEndSec: 2, // 4 beats
+      origLoopLengthBeats: 4,
+      assetDurationSec: 8,
+      dxBeats: 2.6, // 6.6 -> 8 beats (4s)
+      bpm: 120,
+      snap: 'bar',
+      loop: false,
+    });
+    expect(rightBar.sourceEndSec).toBeCloseTo(4.0, 4);
+
+    // Right trim with snap Off stays continuous
+    const rightOff = computeSnappedClipTrimRight({
+      origStartBeat: 0,
+      origSourceStartSec: 0,
+      origSourceEndSec: 2,
+      origLoopLengthBeats: 4,
+      assetDurationSec: 8,
+      dxBeats: 1.37,
+      bpm: 120,
+      snap: 'off',
+      loop: false,
+    });
+    expect(rightOff.sourceEndSec).toBeCloseTo(2.685, 3);
+
+    // Looped clip right trim snaps end beat to Bar boundary
+    const rightLoopBar = computeSnappedClipTrimRight({
+      origStartBeat: 4,
+      origSourceStartSec: 0,
+      origSourceEndSec: 2,
+      origLoopLengthBeats: 4, // endBeat = 8
+      dxBeats: 2.3, // target endBeat 10.3 -> 12 => len 8
+      bpm: 120,
+      snap: 'bar',
+      loop: true,
+    });
+    expect(rightLoopBar.loopLengthBeats).toBe(8);
+
+    // Left trim snaps to Beat grid and never drags earlier than sourceStartSec=0
+    const leftBeat = computeSnappedClipTrimLeft({
+      origStartBeat: 2,
+      origSourceStartSec: 1.0, // 2 beats of headroom left
+      origSourceEndSec: 4.0,
+      dxBeats: -0.7, // target beat 1.3 -> snaps to 1
+      bpm: 120,
+      snap: 'beat',
+    });
+    expect(leftBeat.startBeat).toBe(1);
+    expect(leftBeat.sourceStartSec).toBeCloseTo(0.5, 4);
+
+    const leftClamped = computeSnappedClipTrimLeft({
+      origStartBeat: 4,
+      origSourceStartSec: 0, // already at start of file!
+      origSourceEndSec: 4.0,
+      dxBeats: -2.0,
+      bpm: 120,
+      snap: 'bar',
+    });
+    expect(leftClamped.startBeat).toBe(4);
+    expect(leftClamped.sourceStartSec).toBe(0);
   });
 });

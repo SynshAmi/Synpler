@@ -172,6 +172,7 @@ class SamplerTransport {
                 destination: this.moduleBus,
                 when: Math.max(ctx.currentTime, when),
                 seedKey: ev.id,
+                playbackMode: curProj.sampler.playbackMode ?? 'poly',
               });
               if (pad.mode !== 'oneshot') {
                 const durSec = beatsToSec(ev.durationBeats ?? 0.5, curProj.bpm);

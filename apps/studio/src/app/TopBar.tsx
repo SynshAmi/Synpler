@@ -237,8 +237,8 @@ export function TopBar({ onOpenSettings }: TopBarProps) {
                 }
               }}
               style={{
-                width: 54,
-                padding: '2px 2px',
+                width: 68,
+                padding: '2px 4px',
                 border: 'none',
                 background: 'transparent',
                 boxShadow: 'none',

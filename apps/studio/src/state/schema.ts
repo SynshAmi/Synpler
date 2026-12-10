@@ -123,6 +123,7 @@ export interface SamplerState {
   patterns: Record<string, SamplerPattern>;
   activePatternId?: string;
   snapToZero: boolean;
+  playbackMode?: 'poly' | 'mono';
 }
 
 export type BuiltinVoice =
@@ -405,6 +406,7 @@ export function createDefaultProject(name = 'Untitled Project', bpm = 120): Proj
       patterns: { [pattern.id]: pattern },
       activePatternId: pattern.id,
       snapToZero: true,
+      playbackMode: 'poly',
     },
     sequencer: {
       sequences: { [seq.id]: seq },
@@ -691,6 +693,7 @@ export const ProjectSchema: z.ZodType<Project> = z.object({
     patterns: z.record(z.string(), SamplerPatternSchema),
     activePatternId: z.string().optional(),
     snapToZero: z.boolean(),
+    playbackMode: z.enum(['poly', 'mono']).optional(),
   }),
   sequencer: z.object({
     sequences: z.record(z.string(), SequenceSchema),

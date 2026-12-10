@@ -1,7 +1,12 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useRef, useState } from 'react';
 import { shouldIgnoreStudioShortcut } from '../../app/shortcuts.js';
-import { snapDawBeat, type DawSnapGrid } from '../../audio/dsp/daw-helpers.js';
+import {
+  computeSnappedClipTrimLeft,
+  computeSnappedClipTrimRight,
+  snapDawBeat,
+  type DawSnapGrid,
+} from '../../audio/dsp/daw-helpers.js';
 import { secToBeats } from '../../audio/dsp/time.js';
 import { transportEngine } from '../../audio/engine/transport.js';
 import {
@@ -233,6 +238,7 @@ export function DawView() {
     const origLoopBeats =
       clip.loopLengthBeats ??
       secToBeats(Math.max(0.05, clip.sourceEndSec - clip.sourceStartSec), project.bpm);
+    const assetDurationSec = project.assets[clip.assetId]?.durationSec;
 
     beginTransaction(mode === 'move' ? 'Move clip' : 'Trim clip');
 
@@ -242,23 +248,29 @@ export function DawView() {
         const nextBeat = snapDawBeat(origStartBeat + dxBeats, snap);
         moveClipAction(clip.id, nextBeat);
       } else if (mode === 'trim-left') {
-        const nextStartBeat = Math.max(0, snapDawBeat(origStartBeat + dxBeats, snap));
-        const deltaSec = ((nextStartBeat - origStartBeat) * 60) / project.bpm;
-        trimClipAction(clip.id, {
-          startBeat: nextStartBeat,
-          sourceStartSec: Math.max(0, Math.min(origSourceEnd - 0.02, origSourceStart + deltaSec)),
+        const res = computeSnappedClipTrimLeft({
+          origStartBeat,
+          origSourceStartSec: origSourceStart,
+          origSourceEndSec: origSourceEnd,
+          dxBeats,
+          bpm: project.bpm,
+          snap,
+          loop: clip.loop,
         });
+        trimClipAction(clip.id, res);
       } else {
-        if (clip.loop) {
-          trimClipAction(clip.id, {
-            loopLengthBeats: Math.max(0.25, snapDawBeat(origLoopBeats + dxBeats, snap)),
-          });
-        } else {
-          const deltaSec = (dxBeats * 60) / project.bpm;
-          trimClipAction(clip.id, {
-            sourceEndSec: Math.max(origSourceStart + 0.02, origSourceEnd + deltaSec),
-          });
-        }
+        const res = computeSnappedClipTrimRight({
+          origStartBeat,
+          origSourceStartSec: origSourceStart,
+          origSourceEndSec: origSourceEnd,
+          origLoopLengthBeats: origLoopBeats,
+          assetDurationSec,
+          dxBeats,
+          bpm: project.bpm,
+          snap,
+          loop: clip.loop,
+        });
+        trimClipAction(clip.id, res);
       }
     };
 
@@ -356,13 +368,12 @@ export function DawView() {
             <span>Snap</span>
             <select
               aria-label="Timeline Snap"
+              data-testid="daw-snap-select"
               value={snap}
               onChange={(e) => setSnap(e.target.value as DawSnapGrid)}
             >
               <option value="bar">Bar</option>
               <option value="beat">Beat</option>
-              <option value="1/8">1/8</option>
-              <option value="1/16">1/16</option>
               <option value="off">Off</option>
             </select>
           </label>
@@ -1149,6 +1160,7 @@ export function DawView() {
 
                           {/* Trim handles */}
                           <div
+                            data-testid={`daw-trim-left-${clip.id}`}
                             onPointerDown={(e) => handleClipDrag(clip, 'trim-left', e)}
                             style={{
                               position: 'absolute',
@@ -1160,6 +1172,7 @@ export function DawView() {
                             }}
                           />
                           <div
+                            data-testid={`daw-trim-right-${clip.id}`}
                             onPointerDown={(e) => handleClipDrag(clip, 'trim-right', e)}
                             style={{
                               position: 'absolute',

@@ -32,6 +32,7 @@ import {
   commitRecordedPatternEventsAction,
   createSamplerPatternAction,
   deletePatternEventAction,
+  setSamplerPlaybackModeAction,
   shuffleBankPadsAction,
   updatePadAction,
   updateSamplerPatternSettingsAction,
@@ -157,6 +158,10 @@ describe('undo/redo table', () => {
       act: () => {
         sendRegionToDawAction('a1', 0.2, 0.8);
       },
+    },
+    {
+      name: 'setSamplerPlaybackMode',
+      act: () => setSamplerPlaybackModeAction('mono'),
     },
     {
       name: 'chopReplaceSlices',

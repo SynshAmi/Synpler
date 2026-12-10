@@ -108,6 +108,7 @@ export async function performPadDown(padId: PadId): Promise<void> {
     slicesByAsset: project.sampler.slicesByAsset,
     destination: buses.moduleBus,
     expectedEpoch,
+    playbackMode: project.sampler.playbackMode ?? 'poly',
   });
   samplerTransport.noteRecordedPadDown(padId, pad.mode);
 }
@@ -336,6 +337,7 @@ async function renderPatternToAsset(patternId: string): Promise<Asset | null> {
     slicesByAsset: project.sampler.slicesByAsset,
     masterGainDb: project.daw.masterGainDb,
     seamlessSecondPass: true,
+    playbackMode: project.sampler.playbackMode ?? 'poly',
   });
 
   const chs = [rendered.getChannelData(0), rendered.getChannelData(1)];
@@ -445,6 +447,7 @@ export async function exportPatternWav(patternId: string): Promise<void> {
     slicesByAsset: project.sampler.slicesByAsset,
     masterGainDb: project.daw.masterGainDb,
     seamlessSecondPass: true,
+    playbackMode: project.sampler.playbackMode ?? 'poly',
   });
   const wav = await encodeWavInWorker(
     [rendered.getChannelData(0), rendered.getChannelData(1)],
