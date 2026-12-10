@@ -21,11 +21,14 @@ interface StemMixerChannel {
 }
 
 export function StemPreviewMixer({ stems }: StemPreviewMixerProps) {
-  const projectId = useStudioStore((s) => s.project.id);
+  const project = useStudioStore((s) => s.project);
+  const projectId = project.id;
   const transportBeat = useStudioStore((s) => s.ui.transportBeat);
+  const setUi = useStudioStore((s) => s.setUi);
 
   const [channels, setChannels] = useState<Record<string, StemMixerChannel>>({});
   const [playing, setPlaying] = useState(false);
+  const [addedNotice, setAddedNotice] = useState<string | null>(null);
 
   const liveNodesRef = useRef<
     Array<{ id: string; source: AudioBufferSourceNode; gain: GainNode }>
@@ -113,6 +116,12 @@ export function StemPreviewMixer({ stems }: StemPreviewMixerProps) {
     liveNodesRef.current = nodes;
   };
 
+  const parentAssetId = stems[0]?.origin?.parentAssetId;
+  const sourceClip = parentAssetId
+    ? Object.values(project.daw.clips).find((c) => c.assetId === parentAssetId)
+    : undefined;
+  const targetStartBeat = sourceClip ? sourceClip.startBeat : transportBeat;
+
   return (
     <div
       data-testid="stem-preview-mixer"
@@ -125,25 +134,39 @@ export function StemPreviewMixer({ stems }: StemPreviewMixerProps) {
       }}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-        <strong style={{ color: 'var(--accent-lab)' }}>
-          Stem Preview Mixer ({stems.length} stems)
-        </strong>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <strong style={{ color: 'var(--accent-lab)' }}>
+            Separated Stems ({stems.length})
+          </strong>
+          {addedNotice && (
+            <span className="badge-chip" data-testid="stems-added-notice" style={{ color: '#86efac' }}>
+              {addedNotice}
+            </span>
+          )}
+        </div>
         <div style={{ display: 'flex', gap: 6 }}>
           <button
             type="button"
+            className="btn-pill btn-compact btn-cyan"
             data-testid="stem-mixer-play-btn"
             onClick={() => (playing ? stopMixer() : void startMixer())}
-            style={{ borderColor: playing ? 'var(--accent-lab)' : undefined }}
           >
             {playing ? 'Stop Stems' : 'Play Stems Synced'}
           </button>
           <button
             type="button"
+            className="btn-pill btn-compact btn-primary"
             data-testid="send-all-stems-daw-btn"
-            onClick={() => sendAllStemsToDawAction(stems, transportBeat)}
-            style={{ borderColor: 'var(--accent-daw)' }}
+            onClick={() => {
+              stopMixer();
+              const ids = sendAllStemsToDawAction(stems, targetStartBeat);
+              setAddedNotice(`Added ${stems.length} stem tracks to Arrangement`);
+              if (ids.length > 0) {
+                setUi({ selectedClipIds: ids });
+              }
+            }}
           >
-            Send all stems to DAW
+            Add Stems to Arrangement
           </button>
         </div>
       </div>

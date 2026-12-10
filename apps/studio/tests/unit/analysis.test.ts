@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { computePcmTonalityMetrics, sanitizeMusicAnalysis } from '@synpler/shared';
 import {
   bpmConfidenceLevel,
   computeSamplePeakDbfs,
@@ -61,5 +62,113 @@ describe('analysis DSP helpers', () => {
     const high = sensitivityToSuperFluxParams(1);
     expect(high.threshold).toBeLessThan(low.threshold);
     expect(high.ratioThreshold).toBeLessThan(low.ratioThreshold);
+  });
+
+  it('distinguishes silence, noise, percussion, and pitched music in tonality & false-positive gates', () => {
+    const sr = 44100;
+    // 1. Silence
+    const silence = new Float32Array(sr * 3);
+    const silentTonality = computePcmTonalityMetrics(silence, sr);
+    expect(silentTonality.rmsDb).toBe(-120);
+    expect(silentTonality.tonalFraction).toBe(0);
+    const silentRes = sanitizeMusicAnalysis({
+      peakDb: -120,
+      rmsDb: silentTonality.rmsDb,
+      tonalFraction: silentTonality.tonalFraction,
+      durationSec: 3,
+      bpm: 84.7,
+      bpmConfidence: 0,
+      key: 'A',
+      scale: 'minor',
+      keyStrength: -1,
+    });
+    expect(silentRes.bpm).toBeUndefined();
+    expect(silentRes.key).toBeUndefined();
+    expect(silentRes.bpmNote).toContain('too quiet');
+
+    // 2. White noise
+    const noise = new Float32Array(sr * 3);
+    let seed = 1;
+    for (let i = 0; i < noise.length; i++) {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      noise[i] = (seed / 0xffffffff - 0.5) * 0.4;
+    }
+    const noiseTonality = computePcmTonalityMetrics(noise, sr);
+    expect(noiseTonality.tonalFraction).toBeLessThan(0.1);
+    const noiseRes = sanitizeMusicAnalysis({
+      peakDb: computeSamplePeakDbfs(noise),
+      rmsDb: noiseTonality.rmsDb,
+      tonalFraction: noiseTonality.tonalFraction,
+      durationSec: 3,
+      bpm: 106.6,
+      bpmConfidence: 0,
+      key: 'C',
+      scale: 'major',
+      keyStrength: 0.376,
+    });
+    expect(noiseRes.bpm).toBeUndefined();
+    expect(noiseRes.key).toBeUndefined();
+
+    // 3. Sparse drum hits keep valid BPM but reject fabricated key
+    const drumOnly = sanitizeMusicAnalysis({
+      peakDb: -1.6,
+      rmsDb: -17.6,
+      tonalFraction: 0.32,
+      durationSec: 9.6,
+      bpm: 99.9,
+      bpmConfidence: 3.99,
+      beatCount: 15,
+      key: 'F#',
+      scale: 'minor',
+      keyStrength: 0.806,
+    });
+    expect(drumOnly.bpm).toBe(99.9);
+    expect(drumOnly.key).toBeUndefined();
+    expect(drumOnly.keyNote).toContain('Percussive or unpitched');
+
+    // 4. Short clip under 2s skips BPM cleanly with explanation
+    const shortClip = sanitizeMusicAnalysis({
+      peakDb: -6,
+      rmsDb: -12,
+      tonalFraction: 0.9,
+      durationSec: 1.1,
+      bpm: 120,
+      bpmConfidence: 2.5,
+      beatCount: 2,
+      key: 'C',
+      scale: 'major',
+      keyStrength: 0.9,
+    });
+    expect(shortClip.bpm).toBeUndefined();
+    expect(shortClip.bpmNote).toContain('under 2s');
+    expect(shortClip.key).toBe('C');
+
+    // 5. Polyphonic harmonic audio preserves valid BPM & Key
+    const chord = new Float32Array(sr * 4);
+    for (let i = 0; i < chord.length; i++) {
+      const t = i / sr;
+      chord[i] =
+        0.2 * Math.sin(2 * Math.PI * 261.63 * t) +
+        0.2 * Math.sin(2 * Math.PI * 329.63 * t) +
+        0.2 * Math.sin(2 * Math.PI * 392.0 * t);
+    }
+    const tonal = computePcmTonalityMetrics(chord, sr);
+    expect(tonal.tonalFraction).toBeGreaterThan(0.8);
+    const valid = sanitizeMusicAnalysis({
+      peakDb: computeSamplePeakDbfs(chord),
+      rmsDb: tonal.rmsDb,
+      tonalFraction: tonal.tonalFraction,
+      durationSec: 4,
+      bpm: 124,
+      bpmConfidence: 3.4,
+      beatCount: 8,
+      key: 'C',
+      scale: 'major',
+      keyStrength: 0.96,
+    });
+    expect(valid.bpm).toBe(124);
+    expect(valid.key).toBe('C');
+    expect(valid.scale).toBe('major');
+    expect(valid.note).toBeUndefined();
   });
 });

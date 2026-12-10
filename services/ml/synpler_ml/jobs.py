@@ -7,6 +7,7 @@ from collections import deque
 from dataclasses import dataclass, field
 import json
 import multiprocessing as mp
+import os
 from pathlib import Path
 import shutil
 import time
@@ -67,6 +68,22 @@ class JobManager:
 
         self.device: str = "cpu"
         self.gpu_info: dict[str, object] | None = None
+        if not os.environ.get("SYNPLER_FAKE_SEPARATOR", "").strip() and settings.device in (
+            "auto",
+            "cuda",
+        ):
+            try:
+                import torch
+
+                if torch.cuda.is_available():
+                    props = torch.cuda.get_device_properties(0)
+                    self.device = "cuda"
+                    self.gpu_info = {
+                        "name": props.name,
+                        "vramTotalMb": round(props.total_memory / (1024 * 1024)),
+                    }
+            except Exception:
+                pass
         self.benchmark = load_benchmark_summary(Path(settings.benchmark_file))
 
         self._ctx = mp.get_context("spawn")

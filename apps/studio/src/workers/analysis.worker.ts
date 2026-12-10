@@ -1,5 +1,5 @@
 import * as Comlink from 'comlink';
-import { sanitizeMusicAnalysis } from '@synpler/shared';
+import { computePcmTonalityMetrics, sanitizeMusicAnalysis } from '@synpler/shared';
 import { EssentiaWASM } from 'essentia.js/dist/essentia-wasm.es.js';
 import Essentia from 'essentia.js/dist/essentia.js-core.es.js';
 import {
@@ -31,18 +31,20 @@ const analysisApi = {
     const ess = getEssentia();
     const peakDb = computeSamplePeakDbfs(pcmMono);
     const durationSec = sampleRate > 0 ? pcmMono.length / sampleRate : 0;
+    const tonality = computePcmTonalityMetrics(pcmMono, sampleRate);
 
     let loudnessLufs: number | undefined;
-    let bpm: number | undefined;
-    let bpmConfidence: number | undefined;
-    let beatsSec: number[] | undefined;
-    let firstDownbeatSec: number | undefined;
-    let key: string | undefined;
-    let scale: 'major' | 'minor' | undefined;
-    let keyStrength: number | undefined;
+    let rawBpm: number | undefined;
+    let rawBpmConfidence: number | undefined;
+    let rawBeatsSec: number[] | undefined;
+    let rawKey: string | undefined;
+    let rawScale: 'major' | 'minor' | undefined;
+    let rawKeyStrength: number | undefined;
     let onsetsSec: number[] = [];
 
-    if (pcmMono.length >= 4096) {
+    const hasAudioEnergy = peakDb > -50 && tonality.rmsDb > -62;
+
+    if (hasAudioEnergy && pcmMono.length >= 4096) {
       const vecOrig = ess.arrayToVector(pcmMono);
       try {
         if (durationSec >= 0.5) {
@@ -56,27 +58,29 @@ const analysisApi = {
           }
         }
 
-        try {
-          const keyRes = ess.KeyExtractor(
-            vecOrig,
-            true,
-            4096,
-            4096,
-            12,
-            3500,
-            60,
-            25,
-            0.2,
-            'bgate',
-            sampleRate,
-          );
-          if (keyRes.key) {
-            key = keyRes.key;
-            scale = keyRes.scale === 'minor' ? 'minor' : 'major';
-            keyStrength = roundTo(keyRes.strength, 3);
+        if (durationSec >= 1.0 && tonality.tonalFraction >= 0.42) {
+          try {
+            const keyRes = ess.KeyExtractor(
+              vecOrig,
+              true,
+              4096,
+              4096,
+              12,
+              3500,
+              60,
+              25,
+              0.2,
+              'bgate',
+              sampleRate,
+            );
+            if (keyRes.key) {
+              rawKey = keyRes.key;
+              rawScale = keyRes.scale === 'minor' ? 'minor' : 'major';
+              rawKeyStrength = roundTo(keyRes.strength, 3);
+            }
+          } catch {
+            // Non-tonal or short signal
           }
-        } catch {
-          // Non-tonal or short signal
         }
 
         try {
@@ -104,7 +108,7 @@ const analysisApi = {
       }
     }
 
-    if (durationSec >= 2.0) {
+    if (hasAudioEnergy && durationSec >= 2.0) {
       const pcm44 = resampleMonoLinear(pcmMono, sampleRate, 44100);
       const vec44 = ess.arrayToVector(pcm44);
       try {
@@ -112,10 +116,9 @@ const analysisApi = {
         try {
           const ticks = ess.vectorToArray(rhythm.ticks);
           if (Number.isFinite(rhythm.bpm) && rhythm.bpm > 0) {
-            bpm = roundTo(rhythm.bpm, 1);
-            bpmConfidence = roundTo(rhythm.confidence, 3);
-            beatsSec = Array.from(ticks, (t) => roundTo(t, 4));
-            firstDownbeatSec = beatsSec[0] ?? 0;
+            rawBpm = roundTo(rhythm.bpm, 1);
+            rawBpmConfidence = roundTo(rhythm.confidence, 3);
+            rawBeatsSec = Array.from(ticks, (t) => roundTo(t, 4));
           }
         } finally {
           rhythm.ticks.delete();
@@ -127,18 +130,39 @@ const analysisApi = {
       }
     }
 
+    const sanitized = sanitizeMusicAnalysis({
+      peakDb,
+      rmsDb: tonality.rmsDb,
+      tonalFraction: tonality.tonalFraction,
+      durationSec,
+      bpm: rawBpm,
+      bpmConfidence: rawBpmConfidence,
+      beatCount: rawBeatsSec?.length,
+      key: rawKey,
+      scale: rawScale,
+      keyStrength: rawKeyStrength,
+    });
+
+    const hasValidBpm = sanitized.bpm !== undefined;
+    const hasValidKey = sanitized.key !== undefined;
+
     return {
       status: 'done',
       peakDb,
       loudnessLufs,
-      bpm,
-      bpmConfidence,
-      bpmConfidenceLevel: bpmConfidence !== undefined ? bpmConfidenceLevel(bpmConfidence) : undefined,
-      beatsSec,
-      firstDownbeatSec,
-      key,
-      scale,
-      keyStrength,
+      bpm: sanitized.bpm,
+      bpmConfidence: hasValidBpm ? sanitized.bpmConfidence : undefined,
+      bpmConfidenceLevel:
+        hasValidBpm && sanitized.bpmConfidence !== undefined
+          ? bpmConfidenceLevel(sanitized.bpmConfidence)
+          : undefined,
+      beatsSec: hasValidBpm ? rawBeatsSec : undefined,
+      firstDownbeatSec: hasValidBpm ? (rawBeatsSec?.[0] ?? 0) : undefined,
+      key: hasValidKey ? sanitized.key : undefined,
+      scale: hasValidKey ? sanitized.scale : undefined,
+      keyStrength: hasValidKey ? sanitized.keyStrength : undefined,
+      bpmNote: sanitized.bpmNote,
+      keyNote: sanitized.keyNote,
       onsetsSec,
       analyzerVersion: ANALYZER_VERSION,
     };
@@ -179,21 +203,21 @@ self.addEventListener('message', (event: MessageEvent) => {
   }
   try {
     const raw = analysisApi.analyze(msg.pcmMono, msg.sampleRate);
-    const sanitized = sanitizeMusicAnalysis({
-      peakDb: raw.peakDb ?? -120,
-      durationSec: msg.pcmMono.length / msg.sampleRate,
-      bpm: raw.bpm,
-      bpmConfidence: raw.bpmConfidence,
-      beatCount: raw.beatsSec?.length,
-      key: raw.key,
-      scale: raw.scale,
-      keyStrength: raw.keyStrength,
-    });
+    const notes = [raw.bpmNote, raw.keyNote].filter((n): n is string => Boolean(n));
     self.postMessage({
       type: 'synpler:analyze-result',
       id: msg.id,
       ok: true,
-      result: sanitized,
+      result: {
+        bpm: raw.bpm,
+        bpmConfidence: raw.bpmConfidence,
+        key: raw.key,
+        scale: raw.scale,
+        keyStrength: raw.keyStrength,
+        bpmNote: raw.bpmNote,
+        keyNote: raw.keyNote,
+        note: notes.length > 0 ? notes.join(' ') : undefined,
+      },
     });
   } catch (err) {
     self.postMessage({

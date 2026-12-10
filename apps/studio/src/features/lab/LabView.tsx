@@ -190,6 +190,17 @@ export function LabView({ asset }: LabViewProps) {
                     {effectiveKey} {effectiveScale ?? ''}
                   </span>
                 )}
+                {asset.analysis?.status === 'done' &&
+                  effectiveBpm === undefined &&
+                  !effectiveKey && (
+                    <span
+                      data-testid="lab-analysis-unavailable-badge"
+                      className="badge-chip"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
+                      {asset.analysis.bpmNote || asset.analysis.keyNote || 'No BPM or key detected'}
+                    </span>
+                  )}
                 <span className="lcd-readout" style={{ padding: '2px 8px', fontSize: 12 }} data-testid="lab-time-display">
                   {formatTimeMs(ui.labPositionSec)} / {formatTimeMs(asset.durationSec)}
                 </span>
@@ -605,11 +616,11 @@ export function LabView({ asset }: LabViewProps) {
         </div>
       </div>
 
+      {/* Stems Preview Mixer right above Analysis when stems exist */}
+      <StemPreviewMixer stems={stems} />
+
       {/* Analysis Panel */}
       <AnalysisPanel asset={asset} />
-
-      {/* Stems Preview Mixer (when this asset has separated stems) */}
-      <StemPreviewMixer stems={stems} />
 
       <SeparateStemsDialog
         open={stemsDialogOpen}

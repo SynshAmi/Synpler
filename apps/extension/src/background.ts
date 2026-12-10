@@ -434,6 +434,32 @@ chrome.runtime.onMessage.addListener((raw: unknown, _sender, sendResponse) => {
     })();
     return true;
   }
+  if (m.type === 'SYNPLER_ENSURE_ML') {
+    chrome.runtime.sendNativeMessage(
+      'com.synpler.ml_host',
+      { action: 'ensure_started' },
+      (nativeResp: unknown) => {
+        const err = chrome.runtime.lastError;
+        if (err) {
+          const msg = err.message || 'Local AI launcher is not registered.';
+          sendResponse({
+            ok: false,
+            needsSetup: true,
+            extensionId: chrome.runtime.id,
+            error: msg,
+          });
+          return;
+        }
+        sendResponse(
+          (nativeResp as Record<string, unknown> | undefined) ?? {
+            ok: false,
+            error: 'Empty response from native host.',
+          },
+        );
+      },
+    );
+    return true;
+  }
 });
 
 chrome.tabs.onRemoved.addListener((closedTabId) => {

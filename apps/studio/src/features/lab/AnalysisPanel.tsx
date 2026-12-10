@@ -117,7 +117,11 @@ export function AnalysisPanel({ asset }: AnalysisPanelProps) {
           >
             {bpmIsOverride
               ? 'set by you'
-              : `estimated · ${a?.bpmConfidenceLevel ?? 'pending'}${bpmIsLow ? ' confidence (low confidence)' : ' confidence'}`}
+              : effectiveBpm !== undefined
+                ? `estimated · ${a?.bpmConfidenceLevel ?? 'pending'}${bpmIsLow ? ' confidence (low confidence)' : ' confidence'}`
+                : a
+                  ? 'unavailable'
+                  : 'analyzing'}
           </span>
         </div>
 
@@ -130,29 +134,34 @@ export function AnalysisPanel({ asset }: AnalysisPanelProps) {
                 : 'Analyzing…'}
           </span>
 
-          {effectiveBpm !== undefined && (
-            <>
-              <button
-                type="button"
-                data-testid="analysis-bpm-half"
-                onClick={() => commitBpm(effectiveBpm * 0.5)}
-                style={{ fontSize: 11, padding: '2px 7px' }}
-                title="Set override to ×0.5 tempo"
-              >
-                ×0.5
-              </button>
-              <button
-                type="button"
-                data-testid="analysis-bpm-double"
-                onClick={() => commitBpm(effectiveBpm * 2)}
-                style={{ fontSize: 11, padding: '2px 7px' }}
-                title="Set override to ×2 tempo"
-              >
-                ×2
-              </button>
-            </>
-          )}
-        </div>
+            {effectiveBpm !== undefined && (
+              <>
+                <button
+                  type="button"
+                  data-testid="analysis-bpm-half"
+                  onClick={() => commitBpm(effectiveBpm * 0.5)}
+                  style={{ fontSize: 11, padding: '2px 7px' }}
+                  title="Set override to ×0.5 tempo"
+                >
+                  ×0.5
+                </button>
+                <button
+                  type="button"
+                  data-testid="analysis-bpm-double"
+                  onClick={() => commitBpm(effectiveBpm * 2)}
+                  style={{ fontSize: 11, padding: '2px 7px' }}
+                  title="Set override to ×2 tempo"
+                >
+                  ×2
+                </button>
+              </>
+            )}
+          </div>
+        {effectiveBpm === undefined && a?.bpmNote && (
+          <div data-testid="analysis-bpm-note" style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+            {a.bpmNote}
+          </div>
+        )}
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           <input
@@ -221,7 +230,7 @@ export function AnalysisPanel({ asset }: AnalysisPanelProps) {
               color: keyIsOverride ? 'var(--accent-lab)' : 'var(--text-secondary)',
             }}
           >
-            {keyIsOverride ? 'set by you' : 'estimate'}
+            {keyIsOverride ? 'set by you' : effectiveKey ? 'estimate' : a ? 'unavailable' : 'analyzing'}
           </span>
           {camelot && (
             <span
@@ -244,12 +253,17 @@ export function AnalysisPanel({ asset }: AnalysisPanelProps) {
           <span className="mono" style={{ fontSize: 16, fontWeight: 600 }} data-testid="analysis-key-value">
             {effectiveKey ? `${effectiveKey} ${effectiveScale}` : a ? '—' : 'Analyzing…'}
           </span>
-          {!keyIsOverride && a?.keyStrength !== undefined && (
+          {!keyIsOverride && effectiveKey && a?.keyStrength !== undefined && (
             <span className="mono" style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
               strength {a.keyStrength.toFixed(2)}
             </span>
           )}
         </div>
+        {!effectiveKey && a?.keyNote && (
+          <div data-testid="analysis-key-note" style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+            {a.keyNote}
+          </div>
+        )}
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           <select

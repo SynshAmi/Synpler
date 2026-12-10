@@ -213,10 +213,19 @@ export async function runStemSeparation(
     if (remoteJobId) void deleteMlJob(remoteJobId);
 
     useJobsStore.getState().completeJob(jobId, {
-      actionLabel: 'Focus Audio',
+      actionLabel: 'Preview Stems',
       onAction: () => {
-        useStudioStore.getState().setUi({ selectedAssetId: source.id, bottomEditorOpen: true });
+        useStudioStore.getState().setUi({
+          selectedAssetId: source.id,
+          bottomEditorOpen: true,
+          bottomEditorMode: 'editor',
+        });
       },
+    });
+    useStudioStore.getState().setUi({
+      selectedAssetId: source.id,
+      bottomEditorOpen: true,
+      bottomEditorMode: 'editor',
     });
     return createdAssets;
   } catch (err) {

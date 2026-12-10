@@ -44,6 +44,8 @@ export interface StudioProjectSummaryLite {
 
 export interface RawMusicAnalysis {
   peakDb: number;
+  rmsDb?: number;
+  tonalFraction?: number;
   durationSec: number;
   bpm?: number;
   bpmConfidence?: number;
@@ -59,20 +61,108 @@ export interface SanitizedMusicAnalysis {
   key?: string;
   scale?: 'major' | 'minor';
   keyStrength?: number;
+  bpmNote?: string;
+  keyNote?: string;
   note?: string;
 }
 
+export interface PcmTonalityMetrics {
+  rmsDb: number;
+  activeFraction: number;
+  tonalFraction: number;
+}
+
 /**
- * Gates Essentia BPM and key estimates against silence, short clips, and low confidence
- * so Synpler never presents fabricated musical metadata.
+ * Computes sustained RMS energy and periodic pitch autocorrelation across sampled frames
+ * so drums, clicks, noise, and silence are separated from pitched musical recordings.
+ */
+export function computePcmTonalityMetrics(
+  pcmMono: Float32Array,
+  sampleRate: number,
+  windowCount = 24,
+): PcmTonalityMetrics {
+  if (pcmMono.length === 0 || sampleRate <= 0) {
+    return { rmsDb: -120, activeFraction: 0, tonalFraction: 0 };
+  }
+
+  let rmsSumSq = 0;
+  for (let i = 0; i < pcmMono.length; i++) {
+    const v = pcmMono[i]!;
+    rmsSumSq += v * v;
+  }
+  const overallRms = Math.sqrt(rmsSumSq / pcmMono.length);
+  const rmsDb = overallRms <= 1e-10 ? -120 : Math.round(20 * Math.log10(overallRms) * 100) / 100;
+
+  const frameLen = Math.min(2048, pcmMono.length);
+  if (frameLen < 64) {
+    return { rmsDb, activeFraction: overallRms > 0.008 ? 1 : 0, tonalFraction: 0 };
+  }
+
+  const samples = Math.max(1, Math.min(windowCount, Math.floor(pcmMono.length / frameLen) || 1));
+  const step = Math.max(frameLen, Math.floor((pcmMono.length - frameLen) / samples));
+  const minLag = Math.max(8, Math.floor(sampleRate / 1200));
+  const maxLag = Math.min(frameLen >> 1, Math.floor(sampleRate / 50));
+
+  let checkedFrames = 0;
+  let activeFrames = 0;
+  let tonalFrames = 0;
+
+  for (let off = 0; off + frameLen <= pcmMono.length && checkedFrames < samples; off += step) {
+    checkedFrames++;
+    let e = 0;
+    for (let j = 0; j < frameLen; j++) {
+      const x = pcmMono[off + j]!;
+      e += x * x;
+    }
+    const frameRms = Math.sqrt(e / frameLen);
+    if (frameRms <= 0.008) continue;
+
+    activeFrames++;
+    let bestCorr = 0;
+    for (let lag = minLag; lag <= maxLag; lag++) {
+      let dot = 0;
+      let normA = 0;
+      let normB = 0;
+      for (let j = 0; j < frameLen - maxLag; j += 2) {
+        const x = pcmMono[off + j]!;
+        const y = pcmMono[off + j + lag]!;
+        dot += x * y;
+        normA += x * x;
+        normB += y * y;
+      }
+      const denom = Math.sqrt(normA * normB);
+      if (denom > 1e-8) {
+        const corr = dot / denom;
+        if (corr > bestCorr) bestCorr = corr;
+      }
+    }
+    if (bestCorr >= 0.55) tonalFrames++;
+  }
+
+  return {
+    rmsDb,
+    activeFraction: checkedFrames > 0 ? activeFrames / checkedFrames : 0,
+    tonalFraction: checkedFrames > 0 ? tonalFrames / checkedFrames : 0,
+  };
+}
+
+/**
+ * Gates Essentia BPM and key estimates against silence, short clips, non-tonal percussion,
+ * and low confidence so Synpler never presents fabricated musical metadata.
  */
 export function sanitizeMusicAnalysis(raw: RawMusicAnalysis): SanitizedMusicAnalysis {
-  if (!Number.isFinite(raw.peakDb) || raw.peakDb <= -50) {
-    return { note: 'Audio too quiet to detect BPM or key.' };
+  if (
+    !Number.isFinite(raw.peakDb) ||
+    raw.peakDb <= -50 ||
+    (raw.rmsDb !== undefined && (!Number.isFinite(raw.rmsDb) || raw.rmsDb <= -62))
+  ) {
+    const msg = 'Audio too quiet to detect BPM or key.';
+    return { bpmNote: msg, keyNote: msg, note: msg };
   }
 
   let bpm: number | undefined;
   let bpmConfidence: number | undefined;
+  let bpmNote: string | undefined;
   const hasSteadyBeats = raw.beatCount === undefined || raw.beatCount >= 3;
   if (
     raw.durationSec >= 2.0 &&
@@ -87,41 +177,46 @@ export function sanitizeMusicAnalysis(raw: RawMusicAnalysis): SanitizedMusicAnal
   ) {
     bpm = Math.round(raw.bpm * 10) / 10;
     bpmConfidence = Math.round(raw.bpmConfidence * 1000) / 1000;
+  } else {
+    bpmNote =
+      raw.durationSec < 2.0
+        ? 'Clip under 2s — too short to detect BPM.'
+        : 'No steady beat detected for BPM.';
   }
 
   let key: string | undefined;
   let scale: 'major' | 'minor' | undefined;
   let keyStrength: number | undefined;
+  let keyNote: string | undefined;
+  const hasHarmonicContent = raw.tonalFraction === undefined || raw.tonalFraction >= 0.42;
   if (
     raw.durationSec >= 1.0 &&
+    hasHarmonicContent &&
     raw.key &&
     raw.keyStrength !== undefined &&
     Number.isFinite(raw.keyStrength) &&
-    raw.keyStrength >= 0.6
+    raw.keyStrength >= 0.58
   ) {
     key = raw.key;
     scale = raw.scale === 'minor' ? 'minor' : 'major';
     keyStrength = Math.round(raw.keyStrength * 1000) / 1000;
+  } else if (raw.durationSec < 1.0) {
+    keyNote = 'Clip under 1s — too short to detect musical key.';
+  } else if (!hasHarmonicContent) {
+    keyNote = 'Percussive or unpitched audio — no musical key detected.';
+  } else {
+    keyNote = 'No clear musical key detected.';
   }
 
-  const notes: string[] = [];
-  if (bpm === undefined) {
-    notes.push(
-      raw.durationSec < 2.0
-        ? 'Clip under 2s — too short to detect BPM.'
-        : 'No steady beat detected for BPM.',
-    );
-  }
-  if (key === undefined) {
-    notes.push('No clear musical key detected.');
-  }
-
+  const notes = [bpmNote, keyNote].filter((n): n is string => Boolean(n));
   return {
     bpm,
     bpmConfidence,
     key,
     scale,
     keyStrength,
+    bpmNote,
+    keyNote,
     note: notes.length > 0 ? notes.join(' ') : undefined,
   };
 }

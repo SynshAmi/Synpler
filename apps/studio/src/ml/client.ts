@@ -192,3 +192,59 @@ export async function deleteMlJob(jobId: string): Promise<void> {
     // Ignore cleanup errors
   }
 }
+
+export interface EnsureMlResult {
+  ok: boolean;
+  health?: MlHealthResponse | null;
+  needsSetup?: boolean;
+  extensionId?: string;
+  error?: string;
+}
+
+export async function ensureMlServiceOnline(): Promise<EnsureMlResult> {
+  const existing = await fetchMlHealth(1200);
+  if (existing) {
+    return { ok: true, health: existing };
+  }
+
+  const rt = (globalThis as unknown as {
+    chrome?: { runtime?: { id?: string; sendMessage?: (msg: unknown) => Promise<unknown> } };
+  }).chrome?.runtime;
+
+  if (typeof window !== 'undefined' && window.location.protocol === 'chrome-extension:' && rt?.sendMessage) {
+    try {
+      const resp = (await rt.sendMessage({ type: 'SYNPLER_ENSURE_ML' })) as {
+        ok?: boolean;
+        running?: boolean;
+        needsSetup?: boolean;
+        extensionId?: string;
+        error?: string;
+      } | null;
+      if (resp?.ok && resp?.running) {
+        const health = await fetchMlHealth(2500);
+        if (health) {
+          return { ok: true, health };
+        }
+      }
+      return {
+        ok: false,
+        needsSetup: Boolean(resp?.needsSetup),
+        extensionId: resp?.extensionId ?? rt.id,
+        error: resp?.error || 'Could not start the local AI service.',
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        needsSetup: true,
+        extensionId: rt.id,
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+  }
+
+  return {
+    ok: false,
+    needsSetup: false,
+    error: 'Local ML backend is offline on the configured URL.',
+  };
+}

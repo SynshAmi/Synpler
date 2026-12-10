@@ -35,6 +35,8 @@ export interface Analysis {
   key?: string;
   scale?: 'major' | 'minor';
   keyStrength?: number;
+  bpmNote?: string;
+  keyNote?: string;
   onsetsSec?: number[];
   analyzerVersion: string;
 }
@@ -444,6 +446,8 @@ const AnalysisSchema: z.ZodType<Analysis> = z.object({
   key: z.string().optional(),
   scale: z.enum(['major', 'minor']).optional(),
   keyStrength: z.number().optional(),
+  bpmNote: z.string().optional(),
+  keyNote: z.string().optional(),
   onsetsSec: z.array(z.number()).optional(),
   analyzerVersion: z.string(),
 });

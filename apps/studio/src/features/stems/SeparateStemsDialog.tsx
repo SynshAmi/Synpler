@@ -1,6 +1,12 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useState } from 'react';
-import { fetchMlHealth, type MlHealthResponse, type StemModelId } from '../../ml/client.js';
+import {
+  ensureMlServiceOnline,
+  fetchMlHealth,
+  type EnsureMlResult,
+  type MlHealthResponse,
+  type StemModelId,
+} from '../../ml/client.js';
 import type { Asset } from '../../state/schema.js';
 import { useStudioStore } from '../../state/store.js';
 import { runStemSeparation } from './separate-stems.js';
@@ -18,14 +24,42 @@ export function SeparateStemsDialog({ open, onOpenChange, asset }: SeparateStems
 
   const [model, setModel] = useState<StemModelId>('htdemucs');
   const [health, setHealth] = useState<MlHealthResponse | null>(null);
+  const [startingMl, setStartingMl] = useState(false);
+  const [launchStatus, setLaunchStatus] = useState<EnsureMlResult | null>(null);
+  const [copiedCmd, setCopiedCmd] = useState(false);
+
+  const refreshOrAutoStart = async (allowAutoStart: boolean) => {
+    setLaunchStatus(null);
+    const h = await fetchMlHealth(1800);
+    if (h) {
+      setHealth(h);
+      setUi({ mlOnline: true });
+      return;
+    }
+    setUi({ mlOnline: false });
+    if (!allowAutoStart || window.location.protocol !== 'chrome-extension:') {
+      return;
+    }
+
+    setStartingMl(true);
+    try {
+      const res = await ensureMlServiceOnline();
+      setLaunchStatus(res);
+      if (res.ok && res.health) {
+        setHealth(res.health);
+        setUi({ mlOnline: true });
+      }
+    } finally {
+      setStartingMl(false);
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
-    void fetchMlHealth().then((h) => {
-      setHealth(h);
-      setUi({ mlOnline: Boolean(h) });
-    });
-  }, [open, setUi]);
+    setCopiedCmd(false);
+    void refreshOrAutoStart(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   const existingSameModel = Object.values(assets).filter(
     (a) =>
@@ -42,6 +76,10 @@ export function SeparateStemsDialog({ open, onOpenChange, asset }: SeparateStems
     void runStemSeparation(asset.id, model);
   };
 
+  const setupCmd = launchStatus?.extensionId
+    ? `powershell -ExecutionPolicy Bypass -File scripts\\setup-local-ai.ps1 -ExtensionId ${launchStatus.extensionId}`
+    : 'powershell -ExecutionPolicy Bypass -File scripts\\setup-local-ai.ps1';
+
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
@@ -52,7 +90,22 @@ export function SeparateStemsDialog({ open, onOpenChange, asset }: SeparateStems
           </Dialog.Title>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontSize: 13 }}>
-            {!mlOnline && (
+            {startingMl && (
+              <div
+                data-testid="stems-starting-banner"
+                style={{
+                  padding: 10,
+                  background: 'rgba(45, 212, 255, 0.12)',
+                  border: '1px solid rgba(45, 212, 255, 0.35)',
+                  borderRadius: 'var(--radius-sm)',
+                  color: '#7ee7ff',
+                }}
+              >
+                Starting local AI stem engine (GPU/CPU)… Please wait a few seconds.
+              </div>
+            )}
+
+            {!mlOnline && !startingMl && (
               <div
                 data-testid="stems-offline-banner"
                 style={{
@@ -60,11 +113,59 @@ export function SeparateStemsDialog({ open, onOpenChange, asset }: SeparateStems
                   background: 'rgba(239, 68, 68, 0.12)',
                   border: '1px solid var(--status-err)',
                   borderRadius: 'var(--radius-sm)',
-                  color: 'var(--status-err)',
+                  color: '#fca5a5',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
                 }}
               >
-                Local ML service is offline. Start <code>synpler_ml</code> on{' '}
-                <code>http://127.0.0.1:8765</code> or configure URL in Settings.
+                <div>
+                  {launchStatus?.needsSetup
+                    ? 'One-time Windows setup required so Synpler can auto-start the local AI engine without terminal commands:'
+                    : 'Local AI stem engine is offline.'}
+                </div>
+                {launchStatus?.needsSetup && (
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    <code
+                      className="mono"
+                      style={{
+                        flex: 1,
+                        fontSize: 11,
+                        padding: '5px 8px',
+                        background: 'var(--bg-0)',
+                        borderRadius: 6,
+                        overflowX: 'auto',
+                        whiteSpace: 'nowrap',
+                        color: 'var(--text-primary)',
+                      }}
+                    >
+                      {setupCmd}
+                    </code>
+                    <button
+                      type="button"
+                      className="btn-pill btn-compact"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(setupCmd);
+                        setCopiedCmd(true);
+                      }}
+                    >
+                      {copiedCmd ? 'Copied' : 'Copy'}
+                    </button>
+                  </div>
+                )}
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn-pill btn-compact btn-cyan"
+                    data-testid="stems-retry-connect-btn"
+                    onClick={() => void refreshOrAutoStart(true)}
+                  >
+                    Start / Retry Local AI
+                  </button>
+                  {launchStatus?.error && (
+                    <span style={{ fontSize: 11, opacity: 0.85 }}>{launchStatus.error}</span>
+                  )}
+                </div>
               </div>
             )}
 

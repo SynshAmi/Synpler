@@ -44,6 +44,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
     allow_origin_regex=r"^chrome-extension://[a-z]{32}$",
+    allow_private_network=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
