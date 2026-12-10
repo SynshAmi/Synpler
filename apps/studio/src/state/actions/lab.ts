@@ -24,10 +24,15 @@ export function clearAssetOverrideAction(assetId: string, which: 'bpm' | 'key'):
 }
 
 export function setSamplerSourceAction(assetId: string): void {
-  const asset = useStudioStore.getState().project.assets[assetId];
+  const store = useStudioStore.getState();
+  const asset = store.project.assets[assetId];
   if (!asset) return;
-  useStudioStore.getState().mutateProject(`Set ${asset.name} as Sampler source`, (draft) => {
+  store.mutateProject(`Set ${asset.name} as Sampler source`, (draft) => {
     draft.sampler.sourceAssetId = assetId;
+    const selTrackId = useStudioStore.getState().ui.selectedTrackId;
+    if (selTrackId && draft.daw.tracks[selTrackId]?.kind === 'sampler') {
+      draft.daw.tracks[selTrackId]!.samplerSourceAssetId = assetId;
+    }
   });
 }
 

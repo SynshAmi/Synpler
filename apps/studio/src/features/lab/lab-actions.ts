@@ -2,7 +2,7 @@ import { nanoid } from 'nanoid';
 import { bufferCache } from '../../audio/engine/buffer-cache.js';
 import { toAppError } from '../../errors.js';
 import { useJobsStore } from '../../jobs/registry.js';
-import { addAssetAction } from '../../state/actions/project.js';
+import { addAssetAction, openAssetInAudioTrackAction } from '../../state/actions/project.js';
 import type { Asset } from '../../state/schema.js';
 import { useStudioStore } from '../../state/store.js';
 import { writeAssetBytes, writePeaksBytes } from '../../storage/opfs.js';
@@ -84,9 +84,7 @@ export async function cropRegionToNewAsset(
 
     useJobsStore.getState().completeJob(jobId, {
       actionLabel: 'Open Crop',
-      onAction: () => {
-        useStudioStore.getState().setUi({ selectedAssetId: newAssetId, activeTab: 'lab' });
-      },
+      onAction: () => openAssetInAudioTrackAction(newAssetId),
     });
     return newAssetId;
   } catch (err) {

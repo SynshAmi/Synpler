@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { BottomEditorDock } from './app/BottomEditorDock.js';
 import { CaptureBanners } from './app/CaptureBanners.js';
 import { ProjectsScreen } from './app/ProjectsScreen.js';
 import { SettingsDialog } from './app/SettingsDialog.js';
@@ -6,37 +7,24 @@ import { TopBar } from './app/TopBar.js';
 import { useGlobalShortcuts } from './app/useGlobalShortcuts.js';
 import { transportEngine } from './audio/engine/transport.js';
 import { captureManager, registerOnCaptureSaved } from './capture/capture-manager.js';
-import { fetchMlHealth } from './ml/client.js';
 import { runAssetAnalysis } from './features/analysis/run-analysis.js';
 import { DawView } from './features/daw/DawView.js';
 import { importAudioFiles } from './features/import/import-files.js';
-import { LabView } from './features/lab/LabView.js';
 import { LibrarySidebar } from './features/library/LibrarySidebar.js';
-import { MidiView } from './features/midi/MidiView.js';
-import { SamplerView } from './features/sampler/SamplerView.js';
-import { SequencerView } from './features/sequencer/SequencerView.js';
-import { registerTabSwitchStopHandler, useStudioStore, type StudioTab } from './state/store.js';
+import { fetchMlHealth } from './ml/client.js';
+import { placeAssetOnTrackAction } from './state/actions/daw.js';
+import { addTrackAction } from './state/actions/project.js';
+import { registerTabSwitchStopHandler, useStudioStore } from './state/store.js';
 import { bootstrapStudio } from './storage/bootstrap.js';
 import { installTestHooks } from './test-hooks.js';
-
 import { SynplerLogoMark } from './ui/Icons.js';
-
-const TABS: Array<{ id: StudioTab; label: string; accent: string }> = [
-  { id: 'lab', label: 'Lab', accent: 'var(--accent-lab)' },
-  { id: 'sampler', label: 'Sampler', accent: 'var(--accent-sampler)' },
-  { id: 'sequencer', label: 'Sequencer', accent: 'var(--accent-sequencer)' },
-  { id: 'midi', label: 'MIDI', accent: 'var(--accent-midi)' },
-  { id: 'daw', label: 'DAW', accent: 'var(--accent-daw)' },
-];
 
 export function App() {
   const [ready, setReady] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [dragOver, setDragOver] = useState(false);
 
-  const project = useStudioStore((s) => s.project);
   const ui = useStudioStore((s) => s.ui);
-  const setUi = useStudioStore((s) => s.setUi);
 
   useGlobalShortcuts();
 
@@ -88,6 +76,33 @@ export function App() {
         e.preventDefault();
         useStudioStore.getState().setUi({ importError: undefined });
         void importAudioFiles(Array.from(e.dataTransfer.files)).then((res) => {
+          if (res.importedIds.length > 0) {
+            const st = useStudioStore.getState();
+            const selTrack = st.ui.selectedTrackId
+              ? st.project.daw.tracks[st.ui.selectedTrackId]
+              : undefined;
+            const audioTrack =
+              selTrack && (selTrack.kind ?? 'audio') === 'audio'
+                ? selTrack
+                : Object.values(st.project.daw.tracks).find((t) => (t.kind ?? 'audio') === 'audio');
+            const targetTrackId = audioTrack?.id ?? addTrackAction(undefined, 'audio');
+            if (targetTrackId) {
+              const cid = placeAssetOnTrackAction(
+                res.importedIds[0]!,
+                targetTrackId,
+                st.ui.transportBeat,
+              );
+              if (cid) {
+                useStudioStore.getState().setUi({
+                  selectedTrackId: targetTrackId,
+                  selectedClipIds: [cid],
+                  selectedAssetId: res.importedIds[0]!,
+                  bottomEditorOpen: true,
+                  bottomEditorMode: 'editor',
+                });
+              }
+            }
+          }
           if (res.errors.length > 0) {
             useStudioStore.getState().setUi({
               sidebarOpen: true,
@@ -110,8 +125,6 @@ export function App() {
     };
   }, []);
 
-  const selectedAsset = ui.selectedAssetId ? project.assets[ui.selectedAssetId] : undefined;
-
   if (!ready) {
     return (
       <div
@@ -127,12 +140,21 @@ export function App() {
         }}
       >
         <SynplerLogoMark size={44} />
-        <span style={{ fontFamily: 'var(--font-display)', fontWeight: 600, fontSize: 15, color: 'var(--text-primary)' }}>
+        <span
+          style={{
+            fontFamily: 'var(--font-display)',
+            fontWeight: 600,
+            fontSize: 15,
+            color: 'var(--text-primary)',
+          }}
+        >
           Opening Synpler Studio…
         </span>
       </div>
     );
   }
+
+  const hideArrangementForExpanded = ui.bottomEditorOpen && ui.bottomEditorExpanded;
 
   return (
     <div className="shell">
@@ -147,72 +169,13 @@ export function App() {
         <div className="workspace">
           <LibrarySidebar />
 
-          <main className="main-area">
-            <nav className="tab-bar">
-              <div className="mode-pills" role="tablist">
-                {TABS.map((t) => {
-                  const active = ui.activeTab === t.id;
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      className={`tab-btn ${active ? 'active' : ''}`}
-                      style={
-                        active
-                          ? {
-                              borderColor: `color-mix(in srgb, ${t.accent} 45%, transparent)`,
-                              boxShadow: `0 2px 10px rgba(0,0,0,0.35), inset 0 -2px 0 ${t.accent}`,
-                            }
-                          : {
-                              borderColor: 'transparent',
-                              boxShadow: 'none',
-                            }
-                      }
-                      onClick={() => {
-                        if (!active) {
-                          transportEngine.stopOnTabSwitch();
-                          setUi({ activeTab: t.id });
-                        }
-                      }}
-                    >
-                      <span
-                        className="status-dot"
-                        style={{
-                          width: 7,
-                          height: 7,
-                          background: active ? t.accent : 'var(--text-muted)',
-                          boxShadow: active ? `0 0 8px ${t.accent}` : undefined,
-                        }}
-                      />
-                      <span>{t.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span className="badge-chip mono" style={{ padding: '4px 10px' }}>
-                  {project.bpm.toFixed(1)} BPM · 4/4
-                </span>
-                <span className="badge-chip mono" style={{ padding: '4px 10px', color: 'var(--text-muted)' }}>
-                  48 kHz / 24-bit
-                </span>
-              </div>
-            </nav>
-
-            <section className="tab-content">
-              {ui.activeTab === 'lab' && <LabView asset={selectedAsset} />}
-
-              {ui.activeTab === 'sampler' && <SamplerView />}
-
-              {ui.activeTab === 'sequencer' && <SequencerView />}
-
-              {ui.activeTab === 'midi' && <MidiView />}
-
-              {ui.activeTab === 'daw' && <DawView />}
-            </section>
+          <main className="main-area" data-testid="arrangement-workspace">
+            {!hideArrangementForExpanded && (
+              <section className="arrangement-stage">
+                <DawView />
+              </section>
+            )}
+            <BottomEditorDock />
           </main>
         </div>
       )}
@@ -220,7 +183,7 @@ export function App() {
       {dragOver && (
         <div className="drop-overlay">
           <SynplerLogoMark size={48} />
-          <div>Drop audio files to import into Synpler</div>
+          <div>Drop audio files to add to Synpler arrangement</div>
         </div>
       )}
 

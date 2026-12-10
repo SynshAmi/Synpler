@@ -204,10 +204,39 @@ export interface AutomationLane {
   points: { beat: number; value: number }[];
 }
 
+export type TrackKind = 'audio' | 'instrument' | 'sequencer' | 'sampler';
+export type TrackInstrument = 'piano' | 'synth';
+
+export const PROJECT_KEY_ROOTS = [
+  'C',
+  'C#',
+  'D',
+  'Eb',
+  'E',
+  'F',
+  'F#',
+  'G',
+  'Ab',
+  'A',
+  'Bb',
+  'B',
+] as const;
+
+export const PROJECT_TIME_SIGS: ReadonlyArray<[number, number]> = [
+  [4, 4],
+  [3, 4],
+  [6, 8],
+];
+
 export interface Track {
   id: string;
   name: string;
   color: string;
+  kind?: TrackKind;
+  instrument?: TrackInstrument;
+  midiClipId?: string;
+  sequenceId?: string;
+  samplerSourceAssetId?: string;
   gainDb: number;
   pan: number;
   mute: boolean;
@@ -246,6 +275,9 @@ export interface Project {
   createdAt: string;
   updatedAt: string;
   bpm: number;
+  key?: string;
+  scale?: 'major' | 'minor';
+  timeSig?: [number, number];
   assets: Record<string, Asset>;
   sampler: SamplerState;
   sequencer: SequencerState;
@@ -609,6 +641,11 @@ const TrackSchema: z.ZodType<Track> = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   color: z.string().min(1),
+  kind: z.enum(['audio', 'instrument', 'sequencer', 'sampler']).optional(),
+  instrument: z.enum(['piano', 'synth']).optional(),
+  midiClipId: z.string().min(1).optional(),
+  sequenceId: z.string().min(1).optional(),
+  samplerSourceAssetId: z.string().min(1).optional(),
   gainDb: z.number(),
   pan: z.number().min(-1).max(1),
   mute: z.boolean(),
@@ -639,6 +676,9 @@ export const ProjectSchema: z.ZodType<Project> = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
   bpm: z.number().min(MIN_BPM).max(MAX_BPM),
+  key: z.string().min(1).optional(),
+  scale: z.enum(['major', 'minor']).optional(),
+  timeSig: z.tuple([z.number().int().min(1).max(12), z.number().int().min(2).max(16)]).optional(),
   assets: z.record(z.string(), AssetSchema),
   sampler: z.object({
     sourceAssetId: z.string().optional(),

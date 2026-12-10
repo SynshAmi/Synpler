@@ -1,3 +1,4 @@
+import { nanoid } from 'nanoid';
 import { bufferCache } from '../../audio/engine/buffer-cache.js';
 import {
   MAX_BPM,
@@ -5,10 +6,14 @@ import {
   MIN_BPM,
   PAD_IDS,
   TRACK_COLORS,
+  createDefaultSequence,
   createDefaultTrack,
   type Analysis,
   type Asset,
+  type MidiClip,
   type Project,
+  type TrackInstrument,
+  type TrackKind,
 } from '../schema.js';
 import { useStudioStore } from '../store.js';
 
@@ -37,7 +42,9 @@ export function findAssetReferences(project: Project, assetId: string): AssetUsa
   }
 
   const sliceCount = project.sampler.slicesByAsset[assetId]?.length ?? 0;
-  const samplerSource = project.sampler.sourceAssetId === assetId;
+  const samplerSource =
+    project.sampler.sourceAssetId === assetId ||
+    Object.values(project.daw.tracks).some((t) => t.samplerSourceAssetId === assetId);
 
   let sequencerRowCount = 0;
   for (const seq of Object.values(project.sequencer.sequences)) {
@@ -82,12 +89,25 @@ export function setProjectBpmAction(bpm: number): void {
   });
 }
 
-export function addAssetAction(asset: Asset, openInLab = false): void {
+export function setProjectKeyAction(key: string, scale: 'major' | 'minor'): void {
+  useStudioStore.getState().mutateProject('Change project key', (draft) => {
+    draft.key = key;
+    draft.scale = scale;
+  });
+}
+
+export function setProjectTimeSigAction(timeSig: [number, number]): void {
+  useStudioStore.getState().mutateProject('Change time signature', (draft) => {
+    draft.timeSig = timeSig;
+  });
+}
+
+export function addAssetAction(asset: Asset, openInEditor = false): void {
   useStudioStore.getState().mutateProject(`Add ${asset.name}`, (draft) => {
     draft.assets[asset.id] = asset;
   });
-  if (openInLab) {
-    useStudioStore.getState().setUi({ selectedAssetId: asset.id, activeTab: 'lab' });
+  if (openInEditor) {
+    useStudioStore.getState().setUi({ selectedAssetId: asset.id });
   }
 }
 
@@ -115,6 +135,11 @@ export function deleteAssetAction(assetId: string): void {
 
     if (draft.sampler.sourceAssetId === assetId) {
       draft.sampler.sourceAssetId = undefined;
+    }
+    for (const track of Object.values(draft.daw.tracks)) {
+      if (track.samplerSourceAssetId === assetId) {
+        delete track.samplerSourceAssetId;
+      }
     }
     delete draft.sampler.slicesByAsset[assetId];
 
@@ -172,17 +197,155 @@ export function setAssetAnalysisCache(assetId: string, analysis: Analysis): void
   });
 }
 
-export function addTrackAction(name?: string): string | null {
+const TRACK_TYPE_DEFAULTS: Record<TrackKind, { label: string; color: string }> = {
+  audio: { label: 'Audio', color: '#2dd4ff' },
+  instrument: { label: 'Instrument', color: '#22c55e' },
+  sequencer: { label: 'Drums', color: '#a855f7' },
+  sampler: { label: 'Sampler', color: '#ff5634' },
+};
+
+export function addTrackAction(name?: string, kind: TrackKind = 'audio'): string | null {
   const store = useStudioStore.getState();
   if (store.project.daw.trackOrder.length >= MAX_TRACKS) return null;
-  const idx = store.project.daw.trackOrder.length;
-  const color = TRACK_COLORS[idx % TRACK_COLORS.length]!;
-  const track = createDefaultTrack(name ?? `Track ${idx + 1}`, color);
-  store.mutateProject('Add track', (draft) => {
+
+  const sameKindCount = Object.values(store.project.daw.tracks).filter(
+    (t) => (t.kind ?? 'audio') === kind,
+  ).length;
+  const meta = TRACK_TYPE_DEFAULTS[kind];
+  const resolvedName = name?.trim() || `${meta.label} ${sameKindCount + 1}`;
+  const color =
+    kind === 'audio'
+      ? TRACK_COLORS[store.project.daw.trackOrder.length % TRACK_COLORS.length]!
+      : meta.color;
+  const track = createDefaultTrack(resolvedName, color);
+  track.kind = kind;
+
+  store.mutateProject(`Add ${meta.label} track`, (draft) => {
+    if (kind === 'instrument') {
+      const midiId = nanoid();
+      const clip: MidiClip = {
+        id: midiId,
+        name: `${resolvedName} MIDI`,
+        lengthBars: 2,
+        instrument: 'piano',
+        gainDb: 0,
+        notes: [],
+        experimental: false,
+      };
+      draft.midi.clips[midiId] = clip;
+      draft.midi.activeClipId = midiId;
+      track.instrument = 'piano';
+      track.midiClipId = midiId;
+    } else if (kind === 'sequencer') {
+      const seq = createDefaultSequence(resolvedName);
+      draft.sequencer.sequences[seq.id] = seq;
+      draft.sequencer.activeSequenceId = seq.id;
+      track.sequenceId = seq.id;
+    }
+
     draft.daw.tracks[track.id] = track;
     draft.daw.trackOrder.push(track.id);
   });
+
+  store.setUi({
+    selectedTrackId: track.id,
+    selectedClipIds: [],
+    bottomEditorOpen: true,
+    bottomEditorMode: 'editor',
+  });
   return track.id;
+}
+
+export function setTrackInstrumentAction(trackId: string, instrument: TrackInstrument): void {
+  useStudioStore.getState().mutateProject(`Change track instrument to ${instrument}`, (draft) => {
+    const t = draft.daw.tracks[trackId];
+    if (!t) return;
+    t.instrument = instrument;
+    if (t.midiClipId && draft.midi.clips[t.midiClipId]) {
+      draft.midi.clips[t.midiClipId]!.instrument = instrument;
+    }
+  });
+}
+
+export function setTrackSamplerSourceAction(trackId: string, assetId: string): void {
+  const store = useStudioStore.getState();
+  if (!store.project.assets[assetId]) return;
+  store.mutateProject('Load sample onto Sampler track', (draft) => {
+    const t = draft.daw.tracks[trackId];
+    if (t) {
+      t.samplerSourceAssetId = assetId;
+    }
+    draft.sampler.sourceAssetId = assetId;
+  });
+}
+
+export function openAssetInAudioTrackAction(assetId: string): void {
+  const store = useStudioStore.getState();
+  const asset = store.project.assets[assetId];
+  if (!asset) return;
+
+  const existingClip = Object.values(store.project.daw.clips).find((c) => c.assetId === assetId);
+  if (existingClip) {
+    store.setUi({
+      selectedTrackId: existingClip.trackId,
+      selectedClipIds: [existingClip.id],
+      selectedAssetId: assetId,
+      bottomEditorOpen: true,
+      bottomEditorMode: 'editor',
+    });
+    return;
+  }
+
+  const audioTrack = Object.values(store.project.daw.tracks).find((t) => (t.kind ?? 'audio') === 'audio');
+  const tid = audioTrack?.id ?? addTrackAction(asset.name, 'audio');
+  if (!tid) return;
+
+  const clipId = nanoid();
+  store.mutateProject(`Add ${asset.name} clip`, (draft) => {
+    draft.daw.clips[clipId] = {
+      id: clipId,
+      trackId: tid,
+      assetId,
+      startBeat: 0,
+      sourceStartSec: 0,
+      sourceEndSec: asset.durationSec,
+      loop: false,
+      gainDb: 0,
+      fadeInSec: 0.005,
+      fadeOutSec: 0.005,
+      reverse: false,
+    };
+  });
+  store.setUi({
+    selectedTrackId: tid,
+    selectedClipIds: [clipId],
+    selectedAssetId: assetId,
+    bottomEditorOpen: true,
+    bottomEditorMode: 'editor',
+  });
+}
+
+export function openAssetInSamplerTrackAction(assetId: string): void {
+  const store = useStudioStore.getState();
+  if (!store.project.assets[assetId]) return;
+
+  const sel = store.ui.selectedTrackId
+    ? store.project.daw.tracks[store.ui.selectedTrackId]
+    : undefined;
+  const existingSampler =
+    sel?.kind === 'sampler'
+      ? sel
+      : Object.values(store.project.daw.tracks).find((t) => t.kind === 'sampler');
+  const tid = existingSampler?.id ?? addTrackAction(undefined, 'sampler');
+  if (!tid) return;
+
+  setTrackSamplerSourceAction(tid, assetId);
+  store.setUi({
+    selectedTrackId: tid,
+    selectedAssetId: assetId,
+    bottomEditorOpen: true,
+    bottomEditorMode: 'editor',
+  });
 }
 
 export function renameTrackAction(trackId: string, name: string): void {
@@ -195,13 +358,39 @@ export function renameTrackAction(trackId: string, name: string): void {
 }
 
 export function deleteTrackAction(trackId: string): void {
-  useStudioStore.getState().mutateProject('Delete track', (draft) => {
+  const store = useStudioStore.getState();
+  store.mutateProject('Delete track', (draft) => {
+    const doomed = draft.daw.tracks[trackId];
     delete draft.daw.tracks[trackId];
     draft.daw.trackOrder = draft.daw.trackOrder.filter((id) => id !== trackId);
     for (const [clipId, clip] of Object.entries(draft.daw.clips)) {
       if (clip.trackId === trackId) delete draft.daw.clips[clipId];
     }
+    if (doomed?.midiClipId) {
+      const usedElsewhere = Object.values(draft.daw.tracks).some(
+        (t) => t.midiClipId === doomed.midiClipId,
+      );
+      if (!usedElsewhere) {
+        delete draft.midi.clips[doomed.midiClipId];
+      }
+    }
+    if (doomed?.sequenceId) {
+      const usedElsewhere = Object.values(draft.daw.tracks).some(
+        (t) => t.sequenceId === doomed.sequenceId,
+      );
+      if (!usedElsewhere && Object.keys(draft.sequencer.sequences).length > 1) {
+        delete draft.sequencer.sequences[doomed.sequenceId];
+      }
+    }
   });
+
+  const nextState = useStudioStore.getState();
+  if (nextState.ui.selectedTrackId === trackId) {
+    nextState.setUi({
+      selectedTrackId: nextState.project.daw.trackOrder[0],
+      selectedClipIds: [],
+    });
+  }
 }
 
 export function setTrackGainAction(trackId: string, gainDb: number): void {

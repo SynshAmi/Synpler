@@ -52,12 +52,13 @@ export function LabView({ asset }: LabViewProps) {
   useEffect(() => {
     setZoomPxPerSec(0);
     setActionNotice(null);
-    if (useStudioStore.getState().ui.activeTab === 'lab') {
-      transportEngine.stopLab();
-    }
+    transportEngine.stopLab();
     if (asset && !asset.analysis) {
       void runAssetAnalysis(asset.id);
     }
+    return () => {
+      transportEngine.stopLab();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asset?.id]);
 

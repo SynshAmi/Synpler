@@ -213,9 +213,9 @@ export async function runStemSeparation(
     if (remoteJobId) void deleteMlJob(remoteJobId);
 
     useJobsStore.getState().completeJob(jobId, {
-      actionLabel: 'Open Lab',
+      actionLabel: 'Focus Audio',
       onAction: () => {
-        useStudioStore.getState().setUi({ selectedAssetId: source.id, activeTab: 'lab' });
+        useStudioStore.getState().setUi({ selectedAssetId: source.id, bottomEditorOpen: true });
       },
     });
     return createdAssets;

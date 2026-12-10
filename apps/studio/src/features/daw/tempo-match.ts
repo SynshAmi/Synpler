@@ -5,7 +5,7 @@ import { renderStretchAudioChannels } from '../../audio/engine/variants.js';
 import { AppError, toAppError } from '../../errors.js';
 import { useJobsStore } from '../../jobs/registry.js';
 import { applyTempoMatchToClipAction } from '../../state/actions/daw.js';
-import { addAssetAction } from '../../state/actions/project.js';
+import { addAssetAction, openAssetInAudioTrackAction } from '../../state/actions/project.js';
 import type { Asset } from '../../state/schema.js';
 import { useStudioStore } from '../../state/store.js';
 import { writeAssetBytes, writePeaksBytes } from '../../storage/opfs.js';
@@ -77,10 +77,8 @@ export async function matchAssetToProjectTempo(
     void runAssetAnalysis(newAssetId);
 
     useJobsStore.getState().completeJob(jobId, {
-      actionLabel: 'Open in Lab',
-      onAction: () => {
-        useStudioStore.getState().setUi({ selectedAssetId: newAssetId, activeTab: 'lab' });
-      },
+      actionLabel: 'Open Matched Clip',
+      onAction: () => openAssetInAudioTrackAction(newAssetId),
     });
     return { assetId: newAssetId, warning: lowConfidenceWarning };
   } catch (err) {

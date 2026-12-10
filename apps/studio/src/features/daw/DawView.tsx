@@ -27,14 +27,52 @@ import {
   toggleTrackMuteAction,
   toggleTrackSoloAction,
 } from '../../state/actions/project.js';
-import { MAX_TRACKS, TRACK_COLORS, type AutomationLane, type Clip } from '../../state/schema.js';
+import {
+  MAX_TRACKS,
+  PAD_IDS,
+  TRACK_COLORS,
+  type AutomationLane,
+  type Clip,
+  type TrackKind,
+} from '../../state/schema.js';
 import { useStudioStore } from '../../state/store.js';
 import { ClipWaveformCanvas } from './ClipWaveformCanvas.js';
-import { DawInspector } from './DawInspector.js';
 import { ExportMixDialog } from './ExportMixDialog.js';
 import { resampleLoopToAsset } from './export-mix.js';
 
 const TRACK_HEIGHTS = { S: 56, M: 82, L: 114 } as const;
+
+const TRACK_TYPE_META: Record<
+  TrackKind,
+  { badge: string; label: string; subtitle: string; color: string }
+> = {
+  audio: {
+    badge: 'AUDIO',
+    label: 'Audio Track',
+    subtitle: 'Recorded or imported audio clips',
+    color: 'var(--accent-lab)',
+  },
+  instrument: {
+    badge: 'INST',
+    label: 'Instrument Track',
+    subtitle: 'Piano or synth with Piano Roll MIDI',
+    color: 'var(--accent-midi)',
+  },
+  sequencer: {
+    badge: 'DRUMS',
+    label: 'Drum Sequencer Track',
+    subtitle: 'Step grid & drum kit',
+    color: 'var(--accent-sequencer)',
+  },
+  sampler: {
+    badge: 'SAMPLER',
+    label: 'Sampler Track',
+    subtitle: 'Pad-based sampler chops',
+    color: 'var(--accent-sampler)',
+  },
+};
+
+const TRACK_KINDS: TrackKind[] = ['audio', 'instrument', 'sequencer', 'sampler'];
 
 export function DawView() {
   const project = useStudioStore((s) => s.project);
@@ -54,7 +92,20 @@ export function DawView() {
     Record<string, AutomationLane['param'] | 'off'>
   >({});
   const [resampleNotice, setResampleNotice] = useState<string | null>(null);
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const addMenuRef = useRef<HTMLDivElement | null>(null);
   const clipboardRef = useRef<Clip[]>([]);
+
+  useEffect(() => {
+    if (!addMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (addMenuRef.current && !addMenuRef.current.contains(e.target as Node)) {
+        setAddMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    return () => window.removeEventListener('mousedown', onPointerDown);
+  }, [addMenuOpen]);
 
   const rowHeight = TRACK_HEIGHTS[trackSize];
   const tracks = project.daw.trackOrder
@@ -79,7 +130,16 @@ export function DawView() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (shouldIgnoreStudioShortcut(e.target)) return;
       const store = useStudioStore.getState();
-      if (store.ui.activeTab !== 'daw') return;
+      const activeTrack = store.ui.selectedTrackId
+        ? store.project.daw.tracks[store.ui.selectedTrackId]
+        : undefined;
+      if (
+        store.ui.bottomEditorOpen &&
+        store.ui.bottomEditorMode === 'editor' &&
+        activeTrack?.kind === 'instrument'
+      ) {
+        return;
+      }
 
       const mod = e.ctrlKey || e.metaKey;
       const selIds = store.ui.selectedClipIds;
@@ -232,14 +292,65 @@ export function DawView() {
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            data-testid="daw-add-track-btn"
-            disabled={tracks.length >= MAX_TRACKS}
-            onClick={() => addTrackAction()}
-          >
-            + Track ({tracks.length}/{MAX_TRACKS})
-          </button>
+          <div ref={addMenuRef} style={{ position: 'relative' }}>
+            <button
+              type="button"
+              className="btn-pill btn-compact btn-primary"
+              data-testid="daw-add-track-btn"
+              disabled={tracks.length >= MAX_TRACKS}
+              onClick={() => setAddMenuOpen((o) => !o)}
+            >
+              + Add Track ({tracks.length}/{MAX_TRACKS})
+            </button>
+
+            {addMenuOpen && (
+              <div className="add-track-popover" data-testid="add-track-popover">
+                <div
+                  style={{
+                    fontSize: 10,
+                    fontWeight: 700,
+                    textTransform: 'uppercase',
+                    letterSpacing: 0.6,
+                    color: 'var(--text-muted)',
+                    padding: '4px 8px',
+                  }}
+                >
+                  Choose track type
+                </div>
+                {TRACK_KINDS.map((kind) => {
+                  const meta = TRACK_TYPE_META[kind];
+                  return (
+                    <button
+                      key={kind}
+                      type="button"
+                      className="add-track-option"
+                      data-testid={`add-track-${kind}`}
+                      onClick={() => {
+                        addTrackAction(undefined, kind);
+                        setAddMenuOpen(false);
+                      }}
+                    >
+                      <span
+                        className="status-dot"
+                        style={{
+                          width: 9,
+                          height: 9,
+                          background: meta.color,
+                          boxShadow: `0 0 8px ${meta.color}`,
+                        }}
+                      />
+                      <span style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                        <span style={{ fontWeight: 600, fontSize: 12.5 }}>{meta.label}</span>
+                        <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                          {meta.subtitle}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
 
           <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
             <span>Snap</span>
@@ -394,21 +505,30 @@ export function DawView() {
           {tracks.map((track, idx) => {
             const selected = selectedTrackId === track.id;
             const activeAuto = autoParamByTrack[track.id] ?? 'off';
+            const kind: TrackKind = track.kind ?? 'audio';
+            const kindMeta = TRACK_TYPE_META[kind];
             return (
               <div
                 key={track.id}
                 data-testid={`daw-track-header-${track.id}`}
-                onClick={() => setUi({ selectedTrackId: track.id })}
+                onClick={() =>
+                  setUi({
+                    selectedTrackId: track.id,
+                    bottomEditorOpen: true,
+                  })
+                }
                 style={{
                   height: activeAuto !== 'off' ? rowHeight + 46 : rowHeight,
                   borderBottom: '1px solid var(--border-subtle)',
+                  borderLeft: `3px solid ${track.color}`,
                   padding: '6px 8px',
-                  background: selected ? 'var(--bg-2)' : 'transparent',
+                  background: selected ? 'rgba(255, 255, 255, 0.05)' : 'transparent',
                   display: 'flex',
                   flexDirection: 'column',
                   justifyContent: 'space-between',
                   gap: 4,
                   fontSize: 11,
+                  cursor: 'pointer',
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -416,9 +536,23 @@ export function DawView() {
                     type="color"
                     aria-label="Track Color"
                     value={track.color}
+                    onClick={(e) => e.stopPropagation()}
                     onChange={(e) => recolorTrackAction(track.id, e.target.value)}
-                    style={{ width: 16, height: 16, padding: 0, border: 'none', background: 'none' }}
+                    style={{ width: 12, height: 12, padding: 0, border: 'none', background: 'none', flexShrink: 0 }}
                   />
+                  <span
+                    className="badge-chip"
+                    data-testid={`track-kind-badge-${track.id}`}
+                    style={{
+                      fontSize: 9,
+                      padding: '1px 5px',
+                      color: kindMeta.color,
+                      borderColor: `color-mix(in srgb, ${kindMeta.color} 40%, transparent)`,
+                      background: `color-mix(in srgb, ${kindMeta.color} 12%, transparent)`,
+                    }}
+                  >
+                    {kindMeta.badge}
+                  </span>
                   {renamingTrackId === track.id ? (
                     <form
                       onSubmit={(e) => {
@@ -639,6 +773,7 @@ export function DawView() {
 
             {/* Track Lanes */}
             {tracks.map((track) => {
+              const kind: TrackKind = track.kind ?? 'audio';
               const activeAuto = autoParamByTrack[track.id] ?? 'off';
               const trackClips = Object.values(project.daw.clips).filter(
                 (c) => c.trackId === track.id,
@@ -647,34 +782,279 @@ export function DawView() {
                 activeAuto !== 'off'
                   ? track.automation.find((l) => l.param === activeAuto)
                   : undefined;
+              const linkedMidi = track.midiClipId ? project.midi.clips[track.midiClipId] : undefined;
+              const linkedSeq = track.sequenceId ? project.sequencer.sequences[track.sequenceId] : undefined;
+              const samplerSource = track.samplerSourceAssetId
+                ? project.assets[track.samplerSourceAssetId]
+                : undefined;
+              const populatedPadsCount = PAD_IDS.filter(
+                (pid) => Boolean(project.sampler.pads[pid]?.region || project.sampler.pads[pid]?.random),
+              ).length;
 
               return (
                 <div
                   key={track.id}
                   data-testid={`daw-track-lane-${track.id}`}
+                  onClick={() => {
+                    if (kind !== 'audio' || trackClips.length === 0) {
+                      setUi({ selectedTrackId: track.id, bottomEditorOpen: true });
+                    }
+                  }}
                   onDragOver={(e) => {
-                    if (e.dataTransfer.types.includes('application/x-synpler-asset')) {
+                    if (kind === 'audio' && e.dataTransfer.types.includes('application/x-synpler-asset')) {
                       e.preventDefault();
                     }
                   }}
                   onDrop={(e) => {
+                    if (kind !== 'audio') return;
                     const aid = e.dataTransfer.getData('application/x-synpler-asset');
                     if (aid) {
                       e.preventDefault();
                       const rect = e.currentTarget.getBoundingClientRect();
                       const dropBeat = snapDawBeat((e.clientX - rect.left) / pxPerBeat, snap);
                       const cid = placeAssetOnTrackAction(aid, track.id, dropBeat);
-                      if (cid) setUi({ selectedClipIds: [cid], selectedTrackId: track.id });
+                      if (cid) {
+                        setUi({
+                          selectedClipIds: [cid],
+                          selectedTrackId: track.id,
+                          selectedAssetId: aid,
+                          bottomEditorOpen: true,
+                        });
+                      }
                     }
                   }}
                   style={{
                     height: activeAuto !== 'off' ? rowHeight + 46 : rowHeight,
                     borderBottom: '1px solid var(--border-subtle)',
                     position: 'relative',
+                    background:
+                      selectedTrackId === track.id ? 'rgba(255, 255, 255, 0.02)' : undefined,
                   }}
                 >
                   {/* Main Clip Strip */}
                   <div style={{ height: rowHeight, position: 'relative' }}>
+                    {kind === 'audio' && trackClips.length === 0 && (
+                      <div
+                        style={{
+                          position: 'absolute',
+                          inset: '6px 12px',
+                          border: '1px dashed rgba(255,255,255,0.1)',
+                          borderRadius: 6,
+                          display: 'flex',
+                          alignItems: 'center',
+                          paddingLeft: 12,
+                          fontSize: 11.5,
+                          color: 'var(--text-muted)',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Drop audio here or click to load in editor
+                      </div>
+                    )}
+
+                    {kind === 'instrument' && (
+                      <div
+                        data-testid={`instrument-lane-strip-${track.id}`}
+                        style={{
+                          position: 'absolute',
+                          left: 0,
+                          top: 4,
+                          width: Math.max(120, (linkedMidi?.lengthBars ?? 2) * 4 * pxPerBeat),
+                          height: rowHeight - 8,
+                          background: 'rgba(34, 197, 94, 0.1)',
+                          border: `1.5px solid ${selectedTrackId === track.id ? '#fff' : track.color}`,
+                          borderRadius: 6,
+                          display: 'flex',
+                          flexDirection: 'column',
+                          justifyContent: 'space-between',
+                          overflow: 'hidden',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <div
+                          style={{
+                            height: 18,
+                            background: track.color,
+                            color: '#07140c',
+                            fontSize: 10.5,
+                            fontWeight: 700,
+                            padding: '0 8px',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: 6,
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                          }}
+                        >
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            {track.instrument === 'synth' ? 'Poly Synth' : 'Grand Piano'} ·{' '}
+                            {linkedMidi?.notes.length ?? 0} notes
+                          </span>
+                          <span>{linkedMidi?.lengthBars ?? 2}b</span>
+                        </div>
+                        <div
+                          style={{
+                            flex: 1,
+                            position: 'relative',
+                            padding: '3px 6px',
+                            fontSize: 10.5,
+                            color: 'var(--text-secondary)',
+                          }}
+                        >
+                          {linkedMidi && linkedMidi.notes.length > 0 ? (
+                            linkedMidi.notes.slice(0, 64).map((n) => {
+                              const totalB = Math.max(4, linkedMidi.lengthBars * 4);
+                              const normPitch = Math.max(0, Math.min(1, (n.pitch - 36) / 48));
+                              return (
+                                <span
+                                  key={n.id}
+                                  style={{
+                                    position: 'absolute',
+                                    left: `${(n.startBeat / totalB) * 100}%`,
+                                    width: `${Math.max(1.5, (n.durationBeats / totalB) * 100)}%`,
+                                    bottom: `${12 + normPitch * 72}%`,
+                                    height: 3,
+                                    borderRadius: 2,
+                                    background: '#86efac',
+                                  }}
+                                />
+                              );
+                            })
+                          ) : (
+                            <span>Click to compose notes in Piano Roll</span>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {kind === 'sequencer' && (
+                      <div
+                        data-testid={`sequencer-lane-strip-${track.id}`}
+                        style={{
+                          position: 'absolute',
+                          left: 0,
+                          top: 4,
+                          width: Math.max(120, 4 * pxPerBeat),
+                          height: rowHeight - 8,
+                          background: 'rgba(168, 85, 247, 0.12)',
+                          border: `1.5px solid ${selectedTrackId === track.id ? '#fff' : track.color}`,
+                          borderRadius: 6,
+                          display: 'flex',
+                          flexDirection: 'column',
+                          justifyContent: 'space-between',
+                          overflow: 'hidden',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <div
+                          style={{
+                            height: 18,
+                            background: track.color,
+                            color: '#130522',
+                            fontSize: 10.5,
+                            fontWeight: 700,
+                            padding: '0 8px',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: 6,
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                          }}
+                        >
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            Drums · {linkedSeq?.rows.length ?? 0}r
+                          </span>
+                          <span>
+                            {linkedSeq
+                              ? linkedSeq.rows.reduce(
+                                  (sum, r) => sum + r.steps.filter((s) => s > 0).length,
+                                  0,
+                                )
+                              : 0}
+                            s
+                          </span>
+                        </div>
+                        <div
+                          style={{
+                            flex: 1,
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(16, 1fr)',
+                            gap: 2,
+                            padding: '5px 8px',
+                            alignItems: 'center',
+                          }}
+                        >
+                          {Array.from({ length: 16 }, (_, stepIdx) => {
+                            const hasHit = linkedSeq?.rows.some((r) => r.steps[stepIdx]! > 0);
+                            return (
+                              <span
+                                key={stepIdx}
+                                style={{
+                                  height: hasHit ? '75%' : '30%',
+                                  borderRadius: 2,
+                                  background: hasHit ? '#ddb7ff' : 'rgba(255,255,255,0.08)',
+                                }}
+                              />
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {kind === 'sampler' && (
+                      <div
+                        data-testid={`sampler-lane-strip-${track.id}`}
+                        style={{
+                          position: 'absolute',
+                          left: 0,
+                          top: 4,
+                          width: Math.max(160, 8 * pxPerBeat),
+                          height: rowHeight - 8,
+                          background: 'rgba(255, 86, 52, 0.12)',
+                          border: `1.5px solid ${selectedTrackId === track.id ? '#fff' : track.color}`,
+                          borderRadius: 6,
+                          display: 'flex',
+                          flexDirection: 'column',
+                          justifyContent: 'space-between',
+                          overflow: 'hidden',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <div
+                          style={{
+                            height: 18,
+                            background: track.color,
+                            color: '#210700',
+                            fontSize: 10.5,
+                            fontWeight: 700,
+                            padding: '0 8px',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                          }}
+                        >
+                          <span>{samplerSource ? samplerSource.name : 'Sampler Track'}</span>
+                          <span>{populatedPadsCount}/64 pads</span>
+                        </div>
+                        <div
+                          style={{
+                            flex: 1,
+                            display: 'flex',
+                            alignItems: 'center',
+                            padding: '0 8px',
+                            fontSize: 10.5,
+                            color: 'var(--text-secondary)',
+                          }}
+                        >
+                          {samplerSource
+                            ? 'Click to slice & trigger pads in Sampler editor'
+                            : 'Click to load a sample & assign chops to pads'}
+                        </div>
+                      </div>
+                    )}
+
                     {trackClips.map((clip) => {
                       const asset = project.assets[clip.assetId];
                       const durSec = Math.max(0.05, clip.sourceEndSec - clip.sourceStartSec);
@@ -701,9 +1081,19 @@ export function DawView() {
                               const next = selected
                                 ? ui.selectedClipIds.filter((x) => x !== clip.id)
                                 : [...ui.selectedClipIds, clip.id];
-                              setUi({ selectedClipIds: next, selectedTrackId: track.id });
+                              setUi({
+                                selectedClipIds: next,
+                                selectedTrackId: track.id,
+                                selectedAssetId: clip.assetId,
+                                bottomEditorOpen: true,
+                              });
                             } else {
-                              setUi({ selectedClipIds: [clip.id], selectedTrackId: track.id });
+                              setUi({
+                                selectedClipIds: [clip.id],
+                                selectedTrackId: track.id,
+                                selectedAssetId: clip.assetId,
+                                bottomEditorOpen: true,
+                              });
                             }
                             handleClipDrag(clip, 'move', e);
                           }}
@@ -849,9 +1239,6 @@ export function DawView() {
           </div>
         </div>
       </div>
-
-      {/* Inspector (Clip + FX + Master) */}
-      <DawInspector />
 
       <ExportMixDialog
         open={exportOpen}

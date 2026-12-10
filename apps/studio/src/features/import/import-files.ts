@@ -2,7 +2,7 @@ import { nanoid } from 'nanoid';
 import { getAudioContext } from '../../audio/engine/context.js';
 import { AppError, toAppError } from '../../errors.js';
 import { useJobsStore } from '../../jobs/registry.js';
-import { addAssetAction } from '../../state/actions/project.js';
+import { addAssetAction, openAssetInAudioTrackAction } from '../../state/actions/project.js';
 import { MAX_ASSET_DURATION_SEC, type Asset } from '../../state/schema.js';
 import { useStudioStore } from '../../state/store.js';
 import { getAssetExtension, readAssetBytes, writeAssetBytes, writePeaksBytes } from '../../storage/opfs.js';
@@ -90,10 +90,8 @@ export async function importAudioFiles(files: FileList | File[]): Promise<{
       importedIds.push(asset.id);
       void runAssetAnalysis(asset.id);
       useJobsStore.getState().completeJob(jobId, {
-        actionLabel: 'Open in Lab',
-        onAction: () => {
-          useStudioStore.getState().setUi({ selectedAssetId: asset.id, activeTab: 'lab' });
-        },
+        actionLabel: 'Open in Track',
+        onAction: () => openAssetInAudioTrackAction(asset.id),
       });
     } catch (err) {
       const appErr = toAppError(err, 'DECODE_FAILED', `Failed to import ${file.name}`);

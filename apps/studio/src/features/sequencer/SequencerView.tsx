@@ -24,6 +24,7 @@ import {
   type BuiltinVoice,
   type PadId,
   type RowSource,
+  type Track,
 } from '../../state/schema.js';
 import { useStudioStore } from '../../state/store.js';
 import {
@@ -40,15 +41,22 @@ function isStepDown(stepIdx: number): boolean {
   return stepIdx % 4 === 0;
 }
 
-export function SequencerView() {
+interface SequencerViewProps {
+  scopedSequenceId?: string;
+  trackContext?: Track;
+}
+
+export function SequencerView({ scopedSequenceId, trackContext }: SequencerViewProps = {}) {
   const project = useStudioStore((s) => s.project);
   const ui = useStudioStore((s) => s.ui);
   const beginTransaction = useStudioStore((s) => s.beginTransaction);
   const commitTransaction = useStudioStore((s) => s.commitTransaction);
   const seqState = project.sequencer;
-  const activeSeq = seqState.activeSequenceId
-    ? seqState.sequences[seqState.activeSequenceId]
-    : Object.values(seqState.sequences)[0];
+  const activeSeq = scopedSequenceId
+    ? seqState.sequences[scopedSequenceId]
+    : seqState.activeSequenceId
+      ? seqState.sequences[seqState.activeSequenceId]
+      : Object.values(seqState.sequences)[0];
 
   const [editingSeqName, setEditingSeqName] = useState(false);
   const [seqNameDraft, setSeqNameDraft] = useState('');
@@ -158,83 +166,90 @@ export function SequencerView() {
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-          <strong style={{ color: 'var(--accent-sequencer)' }}>Sequence:</strong>
-          {editingSeqName ? (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                renameSequenceAction(activeSeq.id, seqNameDraft);
-                setEditingSeqName(false);
-              }}
-            >
-              <input
-                type="text"
-                autoFocus
-                data-testid="seq-name-input"
-                value={seqNameDraft}
-                onChange={(e) => setSeqNameDraft(e.target.value)}
-                onBlur={() => {
+          <strong style={{ color: 'var(--accent-sequencer)' }}>
+            {trackContext ? `${trackContext.name} · Drum Sequencer` : 'Sequence:'}
+          </strong>
+          {!trackContext &&
+            (editingSeqName ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
                   renameSequenceAction(activeSeq.id, seqNameDraft);
                   setEditingSeqName(false);
                 }}
-                style={{ width: 140 }}
-              />
-            </form>
-          ) : (
-            <select
-              aria-label="Active Sequence"
-              data-testid="seq-select"
-              value={activeSeq.id}
-              onChange={(e) => {
-                if (isPlaying) sequencerTransport.stop();
-                selectSequenceAction(e.target.value);
-              }}
-            >
-              {sequencesList.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
+              >
+                <input
+                  type="text"
+                  autoFocus
+                  data-testid="seq-name-input"
+                  value={seqNameDraft}
+                  onChange={(e) => setSeqNameDraft(e.target.value)}
+                  onBlur={() => {
+                    renameSequenceAction(activeSeq.id, seqNameDraft);
+                    setEditingSeqName(false);
+                  }}
+                  style={{ width: 140 }}
+                />
+              </form>
+            ) : (
+              <select
+                aria-label="Active Sequence"
+                data-testid="seq-select"
+                value={activeSeq.id}
+                onChange={(e) => {
+                  if (isPlaying) sequencerTransport.stop();
+                  selectSequenceAction(e.target.value);
+                }}
+              >
+                {sequencesList.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            ))}
+          {!trackContext && (
+            <>
+              <button
+                type="button"
+                data-testid="seq-new-btn"
+                onClick={() => createSequenceAction()}
+                style={{ fontSize: 12 }}
+              >
+                + New
+              </button>
+              <button
+                type="button"
+                data-testid="seq-rename-btn"
+                onClick={() => {
+                  setSeqNameDraft(activeSeq.name);
+                  setEditingSeqName(true);
+                }}
+                style={{ fontSize: 12 }}
+              >
+                Rename
+              </button>
+              <button
+                type="button"
+                data-testid="seq-duplicate-btn"
+                onClick={() => duplicateSequenceAction(activeSeq.id)}
+                style={{ fontSize: 12 }}
+              >
+                Duplicate
+              </button>
+              <button
+                type="button"
+                data-testid="seq-delete-btn"
+                onClick={() => {
+                  if (isPlaying) sequencerTransport.stop();
+                  deleteSequenceAction(activeSeq.id);
+                }}
+                style={{ fontSize: 12 }}
+              >
+                Delete
+              </button>
+            </>
           )}
-          <button
-            type="button"
-            data-testid="seq-new-btn"
-            onClick={() => createSequenceAction()}
-            style={{ fontSize: 12 }}
-          >
-            + New
-          </button>
-          <button
-            type="button"
-            data-testid="seq-rename-btn"
-            onClick={() => {
-              setSeqNameDraft(activeSeq.name);
-              setEditingSeqName(true);
-            }}
-            style={{ fontSize: 12 }}
-          >
-            Rename
-          </button>
-          <button
-            type="button"
-            data-testid="seq-duplicate-btn"
-            onClick={() => duplicateSequenceAction(activeSeq.id)}
-            style={{ fontSize: 12 }}
-          >
-            Duplicate
-          </button>
-          <button
-            type="button"
-            data-testid="seq-delete-btn"
-            onClick={() => {
-              if (isPlaying) sequencerTransport.stop();
-              deleteSequenceAction(activeSeq.id);
-            }}
-            style={{ fontSize: 12 }}
-          >
-            Delete
-          </button>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -301,31 +316,35 @@ export function SequencerView() {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-          <select
-            aria-label="DAW Placement"
-            value={placement}
-            onChange={(e) => setPlacement(e.target.value as 'bar1' | 'playhead')}
-          >
-            <option value="bar1">Place at Bar 1</option>
-            <option value="playhead">Place at Playhead</option>
-          </select>
-          <button
-            type="button"
-            data-testid="seq-send-daw-btn"
-            onClick={() => void sendSequenceToDaw(activeSeq.id, placement)}
-            style={{ borderColor: 'var(--accent-daw)' }}
-          >
-            Send to DAW
-          </button>
-          {hasInDaw && (
-            <button
-              type="button"
-              data-testid="seq-update-daw-btn"
-              onClick={() => void updateSequenceInDaw(activeSeq.id)}
-              style={{ borderColor: 'var(--accent-sequencer)' }}
-            >
-              Update in DAW
-            </button>
+          {!trackContext && (
+            <>
+              <select
+                aria-label="DAW Placement"
+                value={placement}
+                onChange={(e) => setPlacement(e.target.value as 'bar1' | 'playhead')}
+              >
+                <option value="bar1">Place at Bar 1</option>
+                <option value="playhead">Place at Playhead</option>
+              </select>
+              <button
+                type="button"
+                data-testid="seq-send-daw-btn"
+                onClick={() => void sendSequenceToDaw(activeSeq.id, placement)}
+                style={{ borderColor: 'var(--accent-daw)' }}
+              >
+                Send to DAW
+              </button>
+              {hasInDaw && (
+                <button
+                  type="button"
+                  data-testid="seq-update-daw-btn"
+                  onClick={() => void updateSequenceInDaw(activeSeq.id)}
+                  style={{ borderColor: 'var(--accent-sequencer)' }}
+                >
+                  Update in DAW
+                </button>
+              )}
+            </>
           )}
           <button
             type="button"

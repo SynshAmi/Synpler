@@ -19,6 +19,8 @@ import {
   updateMidiClipSettingsAction,
   updateMidiNotesAction,
 } from '../../state/actions/midi.js';
+import { setTrackInstrumentAction } from '../../state/actions/project.js';
+import type { Track } from '../../state/schema.js';
 import { useStudioStore } from '../../state/store.js';
 import {
   exportMidiClipFile,
@@ -28,13 +30,20 @@ import {
 } from './midi-actions.js';
 import { PianoRollCanvas } from './PianoRollCanvas.js';
 
-export function MidiView() {
+interface MidiViewProps {
+  scopedClipId?: string;
+  trackContext?: Track;
+}
+
+export function MidiView({ scopedClipId, trackContext }: MidiViewProps = {}) {
   const project = useStudioStore((s) => s.project);
   const ui = useStudioStore((s) => s.ui);
   const clipsList = Object.values(project.midi.clips);
-  const activeClip = project.midi.activeClipId
-    ? project.midi.clips[project.midi.activeClipId]
-    : clipsList[0];
+  const activeClip = scopedClipId
+    ? project.midi.clips[scopedClipId]
+    : project.midi.activeClipId
+      ? project.midi.clips[project.midi.activeClipId]
+      : clipsList[0];
 
   const [selectedNoteIds, setSelectedNoteIds] = useState<string[]>([]);
   const [snap, setSnap] = useState<QuantizeGrid>('1/16');
@@ -51,6 +60,8 @@ export function MidiView() {
   activeClipRef.current = activeClip;
   const selectedNoteIdsRef = useRef(selectedNoteIds);
   selectedNoteIdsRef.current = selectedNoteIds;
+  const trackContextIdRef = useRef<string | null>(trackContext?.id ?? null);
+  trackContextIdRef.current = trackContext?.id ?? null;
 
   const isPlaying = midiTransport.isPlaying();
 
@@ -59,12 +70,22 @@ export function MidiView() {
     setSelectedNoteIds([]);
   }, [activeClip?.id]);
 
-  // Keyboard shortcuts when Piano Roll tab is active
+  // Keyboard shortcuts when Piano Roll editor is active
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const clip = activeClipRef.current;
       if (!clip) return;
-      if (useStudioStore.getState().ui.activeTab !== 'midi') return;
+      const storeState = useStudioStore.getState();
+      const selectedTrack = storeState.ui.selectedTrackId
+        ? storeState.project.daw.tracks[storeState.ui.selectedTrackId]
+        : undefined;
+      const scopedTrackId = trackContextIdRef.current;
+      const isScopedInstrumentOpen =
+        scopedTrackId !== null &&
+        storeState.ui.bottomEditorOpen &&
+        storeState.ui.bottomEditorMode === 'editor' &&
+        selectedTrack?.id === scopedTrackId;
+      if (!isScopedInstrumentOpen && storeState.ui.activeTab !== 'midi') return;
       if (shouldIgnoreStudioShortcut(e.target)) return;
 
       const sel = selectedNoteIdsRef.current;
@@ -180,44 +201,47 @@ export function MidiView() {
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-          <strong style={{ color: 'var(--accent-midi)' }}>Clip:</strong>
-          {editingName ? (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                renameMidiClipAction(activeClip.id, nameDraft);
-                setEditingName(false);
-              }}
-            >
-              <input
-                type="text"
-                autoFocus
-                value={nameDraft}
-                onChange={(e) => setNameDraft(e.target.value)}
-                onBlur={() => {
+          <strong style={{ color: 'var(--accent-midi)' }}>
+            {trackContext ? `${trackContext.name} · Piano Roll` : 'Clip:'}
+          </strong>
+          {!trackContext &&
+            (editingName ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
                   renameMidiClipAction(activeClip.id, nameDraft);
                   setEditingName(false);
                 }}
-                style={{ width: 140 }}
-              />
-            </form>
-          ) : (
-            <select
-              aria-label="Active MIDI clip"
-              data-testid="midi-clip-select"
-              value={activeClip.id}
-              onChange={(e) => {
-                if (isPlaying) midiTransport.stop();
-                selectMidiClipAction(e.target.value);
-              }}
-            >
-              {clipsList.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          )}
+              >
+                <input
+                  type="text"
+                  autoFocus
+                  value={nameDraft}
+                  onChange={(e) => setNameDraft(e.target.value)}
+                  onBlur={() => {
+                    renameMidiClipAction(activeClip.id, nameDraft);
+                    setEditingName(false);
+                  }}
+                  style={{ width: 140 }}
+                />
+              </form>
+            ) : (
+              <select
+                aria-label="Active MIDI clip"
+                data-testid="midi-clip-select"
+                value={activeClip.id}
+                onChange={(e) => {
+                  if (isPlaying) midiTransport.stop();
+                  selectMidiClipAction(e.target.value);
+                }}
+              >
+                {clipsList.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            ))}
 
           {activeClip.experimental && (
             <span
@@ -236,43 +260,47 @@ export function MidiView() {
             </span>
           )}
 
-          <button
-            type="button"
-            data-testid="midi-new-clip-btn"
-            onClick={() => createMidiClipAction()}
-            style={{ fontSize: 12 }}
-          >
-            + New
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setNameDraft(activeClip.name);
-              setEditingName(true);
-            }}
-            style={{ fontSize: 12 }}
-          >
-            Rename
-          </button>
-          <button
-            type="button"
-            data-testid="midi-duplicate-clip-btn"
-            onClick={() => duplicateMidiClipAction(activeClip.id)}
-            style={{ fontSize: 12 }}
-          >
-            Duplicate
-          </button>
-          <button
-            type="button"
-            data-testid="midi-delete-clip-btn"
-            onClick={() => {
-              if (isPlaying) midiTransport.stop();
-              deleteMidiClipAction(activeClip.id);
-            }}
-            style={{ fontSize: 12 }}
-          >
-            Delete
-          </button>
+          {!trackContext && (
+            <>
+              <button
+                type="button"
+                data-testid="midi-new-clip-btn"
+                onClick={() => createMidiClipAction()}
+                style={{ fontSize: 12 }}
+              >
+                + New
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setNameDraft(activeClip.name);
+                  setEditingName(true);
+                }}
+                style={{ fontSize: 12 }}
+              >
+                Rename
+              </button>
+              <button
+                type="button"
+                data-testid="midi-duplicate-clip-btn"
+                onClick={() => duplicateMidiClipAction(activeClip.id)}
+                style={{ fontSize: 12 }}
+              >
+                Duplicate
+              </button>
+              <button
+                type="button"
+                data-testid="midi-delete-clip-btn"
+                onClick={() => {
+                  if (isPlaying) midiTransport.stop();
+                  deleteMidiClipAction(activeClip.id);
+                }}
+                style={{ fontSize: 12 }}
+              >
+                Delete
+              </button>
+            </>
+          )}
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -294,12 +322,15 @@ export function MidiView() {
             <select
               aria-label="MIDI Instrument"
               data-testid="midi-instrument-select"
-              value={activeClip.instrument}
-              onChange={(e) =>
-                updateMidiClipSettingsAction(activeClip.id, {
-                  instrument: e.target.value as 'piano' | 'synth',
-                })
-              }
+              value={trackContext?.instrument ?? activeClip.instrument}
+              onChange={(e) => {
+                const nextInst = e.target.value as 'piano' | 'synth';
+                if (trackContext) {
+                  setTrackInstrumentAction(trackContext.id, nextInst);
+                } else {
+                  updateMidiClipSettingsAction(activeClip.id, { instrument: nextInst });
+                }
+              }}
             >
               <option value="piano">Grand Piano</option>
               <option value="synth">Poly Synth</option>
@@ -493,31 +524,35 @@ export function MidiView() {
           >
             Export WAV
           </button>
-          <select
-            aria-label="DAW Placement"
-            value={placement}
-            onChange={(e) => setPlacement(e.target.value as 'bar1' | 'playhead')}
-          >
-            <option value="bar1">Place at Bar 1</option>
-            <option value="playhead">Place at Playhead</option>
-          </select>
-          <button
-            type="button"
-            data-testid="midi-send-daw-btn"
-            onClick={() => void sendMidiClipToDaw(activeClip.id, placement)}
-            style={{ borderColor: 'var(--accent-daw)' }}
-          >
-            Send to DAW
-          </button>
-          {hasInDaw && (
-            <button
-              type="button"
-              data-testid="midi-update-daw-btn"
-              onClick={() => void updateMidiClipInDaw(activeClip.id)}
-              style={{ borderColor: 'var(--accent-midi)' }}
-            >
-              Update in DAW
-            </button>
+          {!trackContext && (
+            <>
+              <select
+                aria-label="DAW Placement"
+                value={placement}
+                onChange={(e) => setPlacement(e.target.value as 'bar1' | 'playhead')}
+              >
+                <option value="bar1">Place at Bar 1</option>
+                <option value="playhead">Place at Playhead</option>
+              </select>
+              <button
+                type="button"
+                data-testid="midi-send-daw-btn"
+                onClick={() => void sendMidiClipToDaw(activeClip.id, placement)}
+                style={{ borderColor: 'var(--accent-daw)' }}
+              >
+                Send to DAW
+              </button>
+              {hasInDaw && (
+                <button
+                  type="button"
+                  data-testid="midi-update-daw-btn"
+                  onClick={() => void updateMidiClipInDaw(activeClip.id)}
+                  style={{ borderColor: 'var(--accent-midi)' }}
+                >
+                  Update in DAW
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>

@@ -13,6 +13,7 @@ import {
 } from './undo.js';
 
 export type StudioTab = 'lab' | 'sampler' | 'sequencer' | 'midi' | 'daw';
+export type BottomEditorMode = 'editor' | 'mix';
 export type SaveStatus = 'saved' | 'saving' | 'failed';
 
 export interface ProjectSummary {
@@ -26,6 +27,10 @@ export interface UiState {
   activeTab: StudioTab;
   activeScreen: 'studio' | 'projects';
   sidebarOpen: boolean;
+  bottomEditorOpen: boolean;
+  bottomEditorHeight: number;
+  bottomEditorExpanded: boolean;
+  bottomEditorMode: BottomEditorMode;
   selectedAssetId?: string;
   selectedTrackId?: string;
   selectedClipIds: string[];
@@ -102,9 +107,14 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
   undoState: createInitialUndoState(),
   projectList: [],
   ui: {
-    activeTab: 'lab',
+    activeTab: 'daw',
     activeScreen: 'studio',
-    sidebarOpen: true,
+    sidebarOpen: false,
+    bottomEditorOpen: false,
+    bottomEditorHeight: 340,
+    bottomEditorExpanded: false,
+    bottomEditorMode: 'editor',
+    selectedTrackId: undefined,
     selectedClipIds: [],
     librarySearch: '',
     saveStatus: 'saved',
@@ -155,6 +165,10 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
       undoState: createInitialUndoState(),
       ui: {
         ...s.ui,
+        activeTab: 'daw',
+        bottomEditorOpen: false,
+        bottomEditorExpanded: false,
+        bottomEditorMode: 'editor',
         selectedAssetId: Object.keys(project.assets)[0],
         selectedTrackId: project.daw.trackOrder[0],
         selectedClipIds: [],

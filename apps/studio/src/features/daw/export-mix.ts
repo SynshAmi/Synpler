@@ -6,7 +6,7 @@ import { ensureAudioContextRunning } from '../../audio/engine/context.js';
 import { renderDaw } from '../../audio/engine/render.js';
 import { toAppError } from '../../errors.js';
 import { useJobsStore } from '../../jobs/registry.js';
-import { addAssetAction } from '../../state/actions/project.js';
+import { addAssetAction, openAssetInSamplerTrackAction } from '../../state/actions/project.js';
 import type { Asset } from '../../state/schema.js';
 import { useStudioStore } from '../../state/store.js';
 import { writeAssetBytes, writePeaksBytes } from '../../storage/opfs.js';
@@ -191,12 +191,7 @@ export async function resampleLoopToAsset(opts: {
     void runAssetAnalysis(assetId);
     useJobsStore.getState().completeJob(jobId, {
       actionLabel: 'Send to Sampler',
-      onAction: () => {
-        useStudioStore.getState().mutateProject('Set Sampler source', (draft) => {
-          draft.sampler.sourceAssetId = assetId;
-        });
-        useStudioStore.getState().setUi({ activeTab: 'sampler' });
-      },
+      onAction: () => openAssetInSamplerTrackAction(assetId),
     });
     return assetId;
   } catch (err) {

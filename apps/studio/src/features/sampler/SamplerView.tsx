@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { shouldIgnoreStudioShortcut } from '../../app/shortcuts.js';
 import { onSamplerSoundingChange } from '../../audio/engine/sampler-engine.js';
-import { PAD_BANKS, type PadId } from '../../state/schema.js';
+import { setTrackSamplerSourceAction } from '../../state/actions/project.js';
+import { PAD_BANKS, type PadId, type Track } from '../../state/schema.js';
 import { useStudioStore } from '../../state/store.js';
 import { PadEditorPanel } from './PadEditorPanel.js';
 import { PadGridPanel } from './PadGridPanel.js';
@@ -28,7 +29,11 @@ const KEY_CODE_TO_PAD_INDEX: Record<string, number> = {
   KeyV: 15,
 };
 
-export function SamplerView() {
+interface SamplerViewProps {
+  trackContext?: Track;
+}
+
+export function SamplerView({ trackContext }: SamplerViewProps = {}) {
   const project = useStudioStore((s) => s.project);
   const ui = useStudioStore((s) => s.ui);
   const setUi = useStudioStore((s) => s.setUi);
@@ -36,10 +41,22 @@ export function SamplerView() {
   const [selectedSliceId, setSelectedSliceId] = useState<string | null>(null);
   const [soundingPads, setSoundingPads] = useState<Set<PadId>>(() => new Set());
 
-  const sourceAsset = project.sampler.sourceAssetId
-    ? project.assets[project.sampler.sourceAssetId]
-    : undefined;
+  const resolvedSourceId = trackContext
+    ? trackContext.samplerSourceAssetId ?? project.sampler.sourceAssetId
+    : project.sampler.sourceAssetId;
+  const sourceAsset = resolvedSourceId ? project.assets[resolvedSourceId] : undefined;
   const slices = sourceAsset ? project.sampler.slicesByAsset[sourceAsset.id] ?? [] : [];
+
+  // Keep Sampler source state aligned to selected Sampler Track when switching tracks
+  useEffect(() => {
+    if (
+      trackContext?.samplerSourceAssetId &&
+      project.sampler.sourceAssetId !== trackContext.samplerSourceAssetId &&
+      project.assets[trackContext.samplerSourceAssetId]
+    ) {
+      setTrackSamplerSourceAction(trackContext.id, trackContext.samplerSourceAssetId);
+    }
+  }, [trackContext?.id, trackContext?.samplerSourceAssetId, project.sampler.sourceAssetId, project.assets]);
 
   useEffect(() => {
     return onSamplerSoundingChange((next) => setSoundingPads(new Set(next)));

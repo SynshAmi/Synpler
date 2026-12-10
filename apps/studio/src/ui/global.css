@@ -419,3 +419,104 @@ input[type='checkbox'] {
   z-index: 300;
   pointer-events: none;
 }
+
+/* M-R1 Unified Arrangement & Contextual Bottom Editor Dock */
+.arrangement-stage {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bottom-dock {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-2);
+  border-top: 1px solid var(--border-strong);
+  box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.45);
+  min-height: 0;
+}
+
+.bottom-dock-resizer {
+  height: 10px;
+  cursor: ns-resize;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(11, 14, 21, 0.5);
+  border-bottom: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+  user-select: none;
+  touch-action: none;
+}
+
+.bottom-dock-resizer:hover .bottom-dock-grip,
+.bottom-dock-resizer:active .bottom-dock-grip {
+  background: var(--accent-lab);
+  width: 56px;
+}
+
+.bottom-dock-grip {
+  width: 40px;
+  height: 3px;
+  border-radius: 9999px;
+  background: var(--border-strong);
+  transition: background 0.14s ease, width 0.14s ease;
+}
+
+.bottom-dock-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 14px;
+  background: rgba(23, 26, 34, 0.92);
+  border-bottom: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.bottom-dock-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px 16px;
+  background: var(--bg-1);
+}
+
+.add-track-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 60;
+  width: 248px;
+  background: var(--bg-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  box-shadow: var(--shadow-dialog);
+}
+
+.add-track-option {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: transparent;
+  border: 1px solid transparent;
+  box-shadow: none;
+  gap: 10px;
+}
+
+.add-track-option:hover {
+  background: var(--bg-4);
+  border-color: var(--border-subtle);
+}

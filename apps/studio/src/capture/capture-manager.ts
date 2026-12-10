@@ -2,7 +2,7 @@ import { nanoid } from 'nanoid';
 import type { CaptureMode, CaptureSessionState, CaptureSourceInfo } from '@synpler/shared';
 import { getAudioContext } from '../audio/engine/context.js';
 import { useJobsStore } from '../jobs/registry.js';
-import { addAssetAction } from '../state/actions/project.js';
+import { addAssetAction, openAssetInAudioTrackAction } from '../state/actions/project.js';
 import { MAX_ASSET_DURATION_SEC, type Asset } from '../state/schema.js';
 import { useStudioStore } from '../state/store.js';
 import { enqueueSave } from '../storage/autosave.js';
@@ -571,10 +571,8 @@ class CaptureManager {
         silent,
       });
       useJobsStore.getState().completeJob(jobId, {
-        actionLabel: 'Open in Lab',
-        onAction: () => {
-          useStudioStore.getState().setUi({ selectedAssetId: asset.id, activeTab: 'lab' });
-        },
+        actionLabel: 'Open in Audio Track',
+        onAction: () => openAssetInAudioTrackAction(asset.id),
       });
       return asset.id;
     } catch (err) {

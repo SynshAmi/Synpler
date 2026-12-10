@@ -4,6 +4,7 @@ import { bufferCache } from '../../audio/engine/buffer-cache.js';
 import { toAppError } from '../../errors.js';
 import { useJobsStore } from '../../jobs/registry.js';
 import { addExtractedMidiClipAction } from '../../state/actions/midi.js';
+import { addTrackAction } from '../../state/actions/project.js';
 import type { MidiClip } from '../../state/schema.js';
 import { useStudioStore } from '../../state/store.js';
 import { runMidiTranscriptionWorker } from '../../workers/midi-client.js';
@@ -118,10 +119,32 @@ export async function runMidiExtraction(params: ExtractMidiParams): Promise<Midi
     };
 
     addExtractedMidiClipAction(clip);
-    useStudioStore.getState().setUi({ activeTab: 'midi' });
+    const tid = addTrackAction(clip.name, 'instrument');
+    if (tid) {
+      useStudioStore.getState().mutateProject('Link extracted MIDI to Instrument track', (draft) => {
+        const t = draft.daw.tracks[tid];
+        if (t) {
+          t.midiClipId = clip.id;
+          t.instrument = clip.instrument;
+        }
+      });
+      useStudioStore.getState().setUi({
+        selectedTrackId: tid,
+        bottomEditorOpen: true,
+        bottomEditorMode: 'editor',
+      });
+    }
     useJobsStore.getState().completeJob(jobId, {
       actionLabel: 'Open MIDI',
-      onAction: () => useStudioStore.getState().setUi({ activeTab: 'midi' }),
+      onAction: () => {
+        if (tid) {
+          useStudioStore.getState().setUi({
+            selectedTrackId: tid,
+            bottomEditorOpen: true,
+            bottomEditorMode: 'editor',
+          });
+        }
+      },
     });
     return clip;
   } catch (err) {

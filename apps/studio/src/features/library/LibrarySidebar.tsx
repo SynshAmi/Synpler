@@ -3,11 +3,12 @@ import { useRef, useState } from 'react';
 import { formatDuration } from '../../audio/dsp/time.js';
 import { transportEngine } from '../../audio/engine/transport.js';
 import { sendAssetToNewTrackAction } from '../../state/actions/daw.js';
-import { setSamplerSourceAction } from '../../state/actions/lab.js';
 import {
   deleteAssetAction,
   findAssetReferences,
   keepAssetFromInboxAction,
+  openAssetInAudioTrackAction,
+  openAssetInSamplerTrackAction,
   renameAssetAction,
 } from '../../state/actions/project.js';
 import type { Asset } from '../../state/schema.js';
@@ -135,7 +136,7 @@ export function LibrarySidebar() {
           ) : (
             <button
               type="button"
-              onClick={() => setUi({ selectedAssetId: asset.id, activeTab: 'lab' })}
+              onClick={() => openAssetInAudioTrackAction(asset.id)}
               style={{
                 background: 'transparent',
                 border: 'none',
@@ -219,7 +220,7 @@ export function LibrarySidebar() {
                 style={{ fontSize: 11, padding: '3px 8px' }}
                 onClick={() => {
                   keepAssetFromInboxAction(asset.id);
-                  setUi({ selectedAssetId: asset.id, activeTab: 'lab' });
+                  openAssetInAudioTrackAction(asset.id);
                 }}
               >
                 Open now
@@ -260,8 +261,8 @@ export function LibrarySidebar() {
                   borderColor: 'rgba(255,86,52,0.35)',
                   color: '#ffb4a4',
                 }}
-                title="Load as Sampler source"
-                onClick={() => setSamplerSourceAction(asset.id)}
+                title="Load into Sampler track"
+                onClick={() => openAssetInSamplerTrackAction(asset.id)}
               >
                 To Sampler
               </button>
@@ -273,8 +274,20 @@ export function LibrarySidebar() {
                   borderColor: 'rgba(245,158,11,0.35)',
                   color: '#fcd34d',
                 }}
-                title="Add to new DAW track at playhead"
-                onClick={() => sendAssetToNewTrackAction(asset.id, ui.transportBeat)}
+                title="Add to new Audio track at playhead"
+                onClick={() => {
+                  const cid = sendAssetToNewTrackAction(asset.id, ui.transportBeat);
+                  if (cid) {
+                    const clip = useStudioStore.getState().project.daw.clips[cid];
+                    setUi({
+                      selectedTrackId: clip?.trackId,
+                      selectedClipIds: [cid],
+                      selectedAssetId: asset.id,
+                      bottomEditorOpen: true,
+                      bottomEditorMode: 'editor',
+                    });
+                  }
+                }}
               >
                 To DAW
               </button>

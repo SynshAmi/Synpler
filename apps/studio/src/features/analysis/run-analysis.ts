@@ -2,7 +2,7 @@ import { mergeMonoFromChannels } from '../../audio/dsp/analysis.js';
 import { bufferCache } from '../../audio/engine/buffer-cache.js';
 import { toAppError } from '../../errors.js';
 import { useJobsStore } from '../../jobs/registry.js';
-import { setAssetAnalysisCache } from '../../state/actions/project.js';
+import { openAssetInAudioTrackAction, setAssetAnalysisCache } from '../../state/actions/project.js';
 import type { Analysis } from '../../state/schema.js';
 import { useStudioStore } from '../../state/store.js';
 import { analyzeMonoInWorker } from '../../workers/analysis-client.js';
@@ -50,10 +50,8 @@ export async function runAssetAnalysis(assetId: string, force = false): Promise<
       }
 
       useJobsStore.getState().completeJob(jobId, {
-        actionLabel: 'Open in Lab',
-        onAction: () => {
-          useStudioStore.getState().setUi({ selectedAssetId: assetId, activeTab: 'lab' });
-        },
+        actionLabel: 'Open in Track',
+        onAction: () => openAssetInAudioTrackAction(assetId),
       });
       return analysis;
     } catch (err) {

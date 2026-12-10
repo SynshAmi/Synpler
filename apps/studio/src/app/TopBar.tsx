@@ -1,9 +1,19 @@
 import * as Tooltip from '@radix-ui/react-tooltip';
 import { useRef, useState } from 'react';
-import { formatBeatPosition, formatTimeMs } from '../audio/dsp/time.js';
+import { formatBeatPosition } from '../audio/dsp/time.js';
 import { transportEngine } from '../audio/engine/transport.js';
-import { renameProjectAction, setProjectBpmAction } from '../state/actions/project.js';
-import { MAX_BPM, MIN_BPM } from '../state/schema.js';
+import {
+  renameProjectAction,
+  setProjectBpmAction,
+  setProjectKeyAction,
+  setProjectTimeSigAction,
+} from '../state/actions/project.js';
+import {
+  MAX_BPM,
+  MIN_BPM,
+  PROJECT_KEY_ROOTS,
+  PROJECT_TIME_SIGS,
+} from '../state/schema.js';
 import { useStudioStore } from '../state/store.js';
 import { retryAutosave } from '../storage/autosave.js';
 import {
@@ -24,9 +34,14 @@ interface TopBarProps {
   onOpenSettings: () => void;
 }
 
+const DEFAULT_TIME_SIG: [number, number] = [4, 4];
+
 export function TopBar({ onOpenSettings }: TopBarProps) {
   const projectName = useStudioStore((s) => s.project.name);
   const bpm = useStudioStore((s) => s.project.bpm);
+  const projectKey = useStudioStore((s) => s.project.key) ?? 'C';
+  const projectScale = useStudioStore((s) => s.project.scale) ?? 'major';
+  const projectTimeSig = useStudioStore((s) => s.project.timeSig) ?? DEFAULT_TIME_SIG;
   const undoStack = useStudioStore((s) => s.undoState.undoStack);
   const redoStack = useStudioStore((s) => s.undoState.redoStack);
   const undo = useStudioStore((s) => s.undo);
@@ -55,27 +70,13 @@ export function TopBar({ onOpenSettings }: TopBarProps) {
 
   const undoLabel = undoStack[undoStack.length - 1]?.label;
   const redoLabel = redoStack[redoStack.length - 1]?.label;
-  const loopActive = ui.activeTab === 'lab' ? ui.labLoopSelection : ui.loopEnabled;
+  const timeSigValue = `${projectTimeSig[0]}/${projectTimeSig[1]}`;
 
   return (
     <Tooltip.Provider delayDuration={300}>
       <header className="topbar">
-        {/* Left: Brand, Sidebar toggle & Project */}
+        {/* Left: Brand, Collapsible Library Drawer Toggle & Project */}
         <div className="topbar-group">
-          <button
-            type="button"
-            className="btn-pill btn-compact"
-            onClick={() => setUi({ sidebarOpen: !ui.sidebarOpen })}
-            title="Toggle Library Sidebar"
-            style={{
-              background: ui.sidebarOpen ? 'var(--bg-4)' : undefined,
-              borderColor: ui.sidebarOpen ? 'rgba(255,255,255,0.14)' : undefined,
-            }}
-          >
-            <SidebarIcon size={14} />
-            <span>Library</span>
-          </button>
-
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '0 2px' }}>
             <SynplerLogoMark size={28} />
             <strong
@@ -109,7 +110,7 @@ export function TopBar({ onOpenSettings }: TopBarProps) {
                 }}
                 autoFocus
                 data-testid="project-name-input"
-                style={{ width: 170, borderRadius: 'var(--radius-pill)', padding: '5px 12px' }}
+                style={{ width: 165, borderRadius: 'var(--radius-pill)', padding: '5px 12px' }}
               />
             </form>
           ) : (
@@ -139,7 +140,9 @@ export function TopBar({ onOpenSettings }: TopBarProps) {
           <button
             type="button"
             className="btn-pill btn-compact"
-            onClick={() => setUi({ activeScreen: ui.activeScreen === 'projects' ? 'studio' : 'projects' })}
+            onClick={() =>
+              setUi({ activeScreen: ui.activeScreen === 'projects' ? 'studio' : 'projects' })
+            }
             data-testid="projects-screen-btn"
             style={{
               background: ui.activeScreen === 'projects' ? 'var(--accent-primary-soft)' : undefined,
@@ -149,20 +152,29 @@ export function TopBar({ onOpenSettings }: TopBarProps) {
             <FolderIcon size={13} />
             <span>Projects</span>
           </button>
+
+          <button
+            type="button"
+            className={`btn-pill btn-compact ${ui.sidebarOpen ? 'btn-cyan' : ''}`}
+            data-testid="library-toggle-btn"
+            onClick={() => setUi({ sidebarOpen: !ui.sidebarOpen })}
+            title="Toggle Library Drawer"
+          >
+            <SidebarIcon size={13} />
+            <span>Library</span>
+          </button>
         </div>
 
-        {/* Center: Tactile Hardware Transport Cluster */}
+        {/* Center: Arrangement Transport, Tempo, Project Key & Time Signature */}
         <div className="transport-cluster">
           <button
             type="button"
             className={ui.transportPlaying ? 'btn-pill btn-emerald' : 'btn-pill btn-primary'}
             data-testid="transport-play-btn"
             onClick={() =>
-              ui.transportPlaying
-                ? transportEngine.pauseActiveTab()
-                : void transportEngine.playActiveTab()
+              ui.transportPlaying ? transportEngine.pause() : void transportEngine.play()
             }
-            style={{ minWidth: 78, padding: '6px 14px' }}
+            style={{ minWidth: 74, padding: '5px 13px' }}
           >
             {ui.transportPlaying ? <PauseIcon size={13} /> : <PlayIcon size={13} />}
             <span>{ui.transportPlaying ? 'Pause' : 'Play'}</span>
@@ -172,7 +184,7 @@ export function TopBar({ onOpenSettings }: TopBarProps) {
             type="button"
             className="btn-pill btn-compact"
             data-testid="transport-stop-btn"
-            onClick={() => transportEngine.stopActiveTab()}
+            onClick={() => transportEngine.stop()}
           >
             <StopIcon size={11} />
             <span>Stop</span>
@@ -181,22 +193,21 @@ export function TopBar({ onOpenSettings }: TopBarProps) {
           <span
             className="lcd-readout"
             data-testid="transport-pos"
-            style={{ minWidth: 86, fontSize: 13 }}
+            style={{ minWidth: 76, fontSize: 12.5, padding: '4px 10px' }}
           >
-            {ui.activeTab === 'lab'
-              ? formatTimeMs(ui.labPositionSec)
-              : formatBeatPosition(ui.transportBeat)}
+            {formatBeatPosition(ui.transportBeat)}
           </span>
 
+          {/* BPM + Tap */}
           <div
             style={{
               display: 'inline-flex',
               alignItems: 'center',
-              gap: 4,
+              gap: 3,
               background: 'var(--bg-0)',
               border: '1px solid var(--border-subtle)',
               borderRadius: 'var(--radius-pill)',
-              padding: '2px 4px 2px 10px',
+              padding: '2px 4px 2px 9px',
             }}
           >
             <input
@@ -226,8 +237,8 @@ export function TopBar({ onOpenSettings }: TopBarProps) {
                 }
               }}
               style={{
-                width: 60,
-                padding: '3px 4px',
+                width: 54,
+                padding: '2px 2px',
                 border: 'none',
                 background: 'transparent',
                 boxShadow: 'none',
@@ -235,43 +246,120 @@ export function TopBar({ onOpenSettings }: TopBarProps) {
                 textAlign: 'right',
               }}
             />
-            <span style={{ color: 'var(--text-muted)', fontSize: 11, fontWeight: 600 }}>BPM</span>
+            <span style={{ color: 'var(--text-muted)', fontSize: 10.5, fontWeight: 600 }}>BPM</span>
             <button
               type="button"
               className="btn-pill btn-compact"
               onClick={handleTapTempo}
-              style={{ padding: '3px 9px', fontSize: 11 }}
+              style={{ padding: '2px 8px', fontSize: 11 }}
             >
               Tap
             </button>
           </div>
+
+          {/* Project Key */}
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 2,
+              background: 'var(--bg-0)',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: 'var(--radius-pill)',
+              padding: '2px 6px',
+            }}
+            title="Project musical key"
+          >
+            <select
+              aria-label="Project Key"
+              data-testid="project-key-select"
+              value={projectKey}
+              onChange={(e) => setProjectKeyAction(e.target.value, projectScale)}
+              style={{
+                border: 'none',
+                background: 'transparent',
+                boxShadow: 'none',
+                padding: '2px 4px',
+                fontSize: 12,
+                fontWeight: 600,
+              }}
+            >
+              {PROJECT_KEY_ROOTS.map((r) => (
+                <option key={r} value={r} style={{ background: '#10131a' }}>
+                  {r}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Project Scale"
+              data-testid="project-scale-select"
+              value={projectScale}
+              onChange={(e) => setProjectKeyAction(projectKey, e.target.value as 'major' | 'minor')}
+              style={{
+                border: 'none',
+                background: 'transparent',
+                boxShadow: 'none',
+                padding: '2px 4px',
+                fontSize: 11.5,
+                color: 'var(--text-secondary)',
+              }}
+            >
+              <option value="major" style={{ background: '#10131a' }}>
+                Maj
+              </option>
+              <option value="minor" style={{ background: '#10131a' }}>
+                Min
+              </option>
+            </select>
+          </div>
+
+          {/* Project Time Signature */}
+          <select
+            aria-label="Time Signature"
+            data-testid="project-timesig-select"
+            value={timeSigValue}
+            onChange={(e) => {
+              const [num, den] = e.target.value.split('/').map(Number);
+              if (num && den) setProjectTimeSigAction([num, den]);
+            }}
+            className="mono"
+            style={{
+              borderRadius: 'var(--radius-pill)',
+              padding: '4px 9px',
+              fontSize: 12,
+              fontWeight: 600,
+            }}
+            title="Project time signature"
+          >
+            {PROJECT_TIME_SIGS.map(([n, d]) => {
+              const val = `${n}/${d}`;
+              return (
+                <option key={val} value={val}>
+                  {val}
+                </option>
+              );
+            })}
+          </select>
 
           <button
             type="button"
             className={ui.metronomeEnabled ? 'btn-pill btn-compact btn-cyan' : 'btn-pill btn-compact'}
             onClick={() => setUi({ metronomeEnabled: !ui.metronomeEnabled })}
           >
-            Metronome
+            Click
           </button>
 
           <button
             type="button"
-            className={loopActive ? 'btn-pill btn-compact btn-cyan' : 'btn-pill btn-compact'}
-            onClick={() => {
-              if (ui.activeTab === 'lab') {
-                setUi({ labLoopSelection: !ui.labLoopSelection });
-                transportEngine.syncLabLoop();
-              } else {
-                setUi({ loopEnabled: !ui.loopEnabled });
-              }
-            }}
+            className={ui.loopEnabled ? 'btn-pill btn-compact btn-cyan' : 'btn-pill btn-compact'}
+            onClick={() => setUi({ loopEnabled: !ui.loopEnabled })}
           >
             <LoopIcon size={12} />
             <span>Loop</span>
           </button>
         </div>
 
-        {/* Right: Undo/Redo, Save status, Jobs, Bridge Health, Settings */}
+        {/* Right: Undo/Redo, Save status, Jobs, Connection Status, Settings */}
         <div className="topbar-group">
           <div style={{ display: 'inline-flex', gap: 4 }}>
             <Tooltip.Root>
@@ -341,7 +429,11 @@ export function TopBar({ onOpenSettings }: TopBarProps) {
                 : 'Saved'}
           </span>
           {ui.saveStatus === 'failed' && (
-            <button type="button" className="btn-pill btn-compact btn-danger" onClick={() => void retryAutosave()}>
+            <button
+              type="button"
+              className="btn-pill btn-compact btn-danger"
+              onClick={() => void retryAutosave()}
+            >
               Retry
             </button>
           )}
@@ -388,7 +480,12 @@ export function TopBar({ onOpenSettings }: TopBarProps) {
             ML
           </span>
 
-          <button type="button" className="btn-pill btn-compact" onClick={onOpenSettings} data-testid="settings-btn">
+          <button
+            type="button"
+            className="btn-pill btn-compact"
+            onClick={onOpenSettings}
+            data-testid="settings-btn"
+          >
             <SettingsIcon size={13} />
             <span>Settings</span>
           </button>
