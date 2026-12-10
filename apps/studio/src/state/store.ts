@@ -42,6 +42,7 @@ export interface UiState {
   transportBeat: number;
   metronomeEnabled: boolean;
   loopEnabled: boolean;
+  hasActiveProject: boolean;
   extConnected: boolean;
   mlOnline: boolean;
   storageUsedBytes?: number;
@@ -122,6 +123,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     transportBeat: 0,
     metronomeEnabled: false,
     loopEnabled: true,
+    hasActiveProject: true,
     extConnected: false,
     mlOnline: false,
     labPositionSec: 0,
@@ -166,6 +168,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
       ui: {
         ...s.ui,
         activeTab: 'daw',
+        hasActiveProject: true,
         bottomEditorOpen: false,
         bottomEditorExpanded: false,
         bottomEditorMode: 'editor',

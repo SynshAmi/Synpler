@@ -25,6 +25,19 @@ import {
   upsertAutomationPointAction,
 } from '../../state/actions/daw.js';
 import {
+  copyPatternClip,
+  deletePatternClipAction,
+  duplicatePatternClipAction,
+  extendPatternClipAction,
+  getCopiedPatternClipId,
+  mergePatternClipsAction,
+  movePatternClipAction,
+  pastePatternClipAtBeatAction,
+  resizePatternClipAction,
+  splitPatternClipAtBeatAction,
+  togglePatternClipLoopAction,
+} from '../../state/actions/pattern-clips.js';
+import {
   addTrackAction,
   deleteTrackAction,
   renameTrackAction,
@@ -98,6 +111,7 @@ export function DawView() {
   const [autoParamByTrack, setAutoParamByTrack] = useState<
     Record<string, AutomationLane['param'] | 'off'>
   >({});
+  const [selectedPatternClipIds, setSelectedPatternClipIds] = useState<string[]>([]);
   const [resampleNotice, setResampleNotice] = useState<string | null>(null);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const addMenuRef = useRef<HTMLDivElement | null>(null);
@@ -127,6 +141,9 @@ export function DawView() {
         ? c.loopLengthBeats
         : secToBeats(Math.max(0.05, c.sourceEndSec - c.sourceStartSec), project.bpm);
     maxClipBeat = Math.max(maxClipBeat, c.startBeat + durBeats + 16);
+  }
+  for (const pc of Object.values(project.daw.patternClips ?? {})) {
+    maxClipBeat = Math.max(maxClipBeat, pc.startBeat + pc.durationBeats + 16);
   }
   const totalBars = Math.min(512, Math.max(16, Math.ceil(maxClipBeat / 4)));
   const totalBeats = totalBars * 4;
@@ -477,28 +494,30 @@ export function DawView() {
           <button
             type="button"
             data-testid="daw-resample-all-btn"
+            title="Render the active loop region to a new audio file in Library"
             onClick={() => {
               setResampleNotice(null);
               void resampleLoopToAsset({}).then((res) => {
-                if (!res) setResampleNotice('Nothing to resample in the loop region.');
+                if (!res) setResampleNotice('Nothing to bounce in the loop region.');
               });
             }}
           >
-            Resample Loop
+            Bounce Loop
           </button>
           <button
             type="button"
             disabled={!selectedTrackId}
             data-testid="daw-resample-track-btn"
+            title="Render the selected track to a new audio file in Library"
             onClick={() => {
               if (!selectedTrackId) return;
               setResampleNotice(null);
               void resampleLoopToAsset({ onlySelectedTrackId: selectedTrackId }).then((res) => {
-                if (!res) setResampleNotice('Selected track has no clips to resample.');
+                if (!res) setResampleNotice('Selected track has no clips to bounce.');
               });
             }}
           >
-            Resample Track
+            Bounce Track
           </button>
           <button
             type="button"
@@ -510,6 +529,128 @@ export function DawView() {
           </button>
         </div>
       </div>
+
+      {selectedPatternClipIds.length > 0 && (() => {
+        const primaryId = selectedPatternClipIds[0]!;
+        const primaryPc = project.daw.patternClips?.[primaryId];
+        if (!primaryPc) return null;
+        const canMerge =
+          selectedPatternClipIds.length === 2 &&
+          (() => {
+            const b = project.daw.patternClips?.[selectedPatternClipIds[1]!];
+            return Boolean(b && b.trackId === primaryPc.trackId && b.kind === primaryPc.kind);
+          })();
+        return (
+          <div
+            data-testid="daw-pattern-toolbar"
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              gap: 6,
+              padding: '6px 10px',
+              background: 'var(--bg-2)',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: 'var(--radius-sm)',
+              fontSize: 12,
+            }}
+          >
+            <strong style={{ fontSize: 11.5, color: 'var(--accent-midi)' }}>Pattern Clip</strong>
+            <button
+              type="button"
+              data-testid="pattern-loop-btn"
+              onClick={() => togglePatternClipLoopAction(primaryPc.id)}
+              style={{
+                fontSize: 11,
+                padding: '3px 8px',
+                borderColor: primaryPc.loop ? 'var(--accent-midi)' : undefined,
+                color: primaryPc.loop ? 'var(--accent-midi)' : undefined,
+              }}
+            >
+              {primaryPc.loop ? 'Loop: ON' : 'Loop'}
+            </button>
+            <button
+              type="button"
+              data-testid="pattern-extend-btn"
+              title="Add 1 empty bar to this pattern without duplicating existing notes/hits"
+              onClick={() => extendPatternClipAction(primaryPc.id, 1)}
+              style={{ fontSize: 11, padding: '3px 8px' }}
+            >
+              + Extend 1 Bar
+            </button>
+            <button
+              type="button"
+              data-testid="pattern-split-btn"
+              onClick={() => {
+                const res = splitPatternClipAtBeatAction(primaryPc.id, ui.transportBeat);
+                if (res) setSelectedPatternClipIds([res[0], res[1]]);
+              }}
+              style={{ fontSize: 11, padding: '3px 8px' }}
+            >
+              Split at Playhead
+            </button>
+            <button
+              type="button"
+              data-testid="pattern-merge-btn"
+              disabled={!canMerge}
+              title="Shift+click 2 compatible patterns on the same track to merge"
+              onClick={() => {
+                if (!canMerge) return;
+                const merged = mergePatternClipsAction(
+                  selectedPatternClipIds[0]!,
+                  selectedPatternClipIds[1]!,
+                );
+                if (merged) setSelectedPatternClipIds([merged]);
+              }}
+              style={{ fontSize: 11, padding: '3px 8px' }}
+            >
+              Merge (2)
+            </button>
+            <button
+              type="button"
+              data-testid="pattern-copy-btn"
+              onClick={() => copyPatternClip(primaryPc.id)}
+              style={{ fontSize: 11, padding: '3px 8px' }}
+            >
+              Copy
+            </button>
+            <button
+              type="button"
+              data-testid="pattern-paste-btn"
+              disabled={!getCopiedPatternClipId()}
+              onClick={() => {
+                const pasted = pastePatternClipAtBeatAction(primaryPc.trackId, ui.transportBeat);
+                if (pasted) setSelectedPatternClipIds([pasted]);
+              }}
+              style={{ fontSize: 11, padding: '3px 8px' }}
+            >
+              Paste
+            </button>
+            <button
+              type="button"
+              data-testid="pattern-dup-btn"
+              onClick={() => {
+                const dup = duplicatePatternClipAction(primaryPc.id);
+                if (dup) setSelectedPatternClipIds([dup]);
+              }}
+              style={{ fontSize: 11, padding: '3px 8px' }}
+            >
+              Duplicate
+            </button>
+            <button
+              type="button"
+              data-testid="pattern-delete-btn"
+              onClick={() => {
+                deletePatternClipAction(primaryPc.id);
+                setSelectedPatternClipIds([]);
+              }}
+              style={{ fontSize: 11, padding: '3px 8px', color: 'var(--status-err)' }}
+            >
+              Delete
+            </button>
+          </div>
+        );
+      })()}
 
       {resampleNotice && (
         <div
@@ -891,6 +1032,9 @@ export function DawView() {
               const trackClips = Object.values(project.daw.clips).filter(
                 (c) => c.trackId === track.id,
               );
+              const trackPatternClips = Object.values(project.daw.patternClips ?? {}).filter(
+                (pc) => pc.trackId === track.id,
+              );
               const autoLane =
                 activeAuto !== 'off'
                   ? track.automation.find((l) => l.param === activeAuto)
@@ -965,7 +1109,196 @@ export function DawView() {
                       </div>
                     )}
 
-                    {kind === 'instrument' && (
+                    {trackPatternClips.map((pc) => {
+                      const patSelected = selectedPatternClipIds.includes(pc.id);
+                      const mc = pc.kind === 'midi' ? project.midi.clips[pc.refId] : undefined;
+                      const seq = pc.kind === 'sequence' ? project.sequencer.sequences[pc.refId] : undefined;
+                      const baseBeats =
+                        pc.kind === 'midi'
+                          ? Math.max(4, (mc?.lengthBars ?? 1) * 4)
+                          : Math.max(4, (seq?.lengthBars ?? 1) * 4);
+                      const wPx = Math.max(48, pc.durationBeats * pxPerBeat);
+                      const cycleCount = pc.loop ? Math.max(1, Math.ceil(pc.durationBeats / baseBeats)) : 1;
+                      const headerBg =
+                        pc.kind === 'midi' ? (track.instrument === 'sampler' ? '#ff5634' : track.color) : track.color;
+                      return (
+                        <div
+                          key={pc.id}
+                          data-testid={`daw-pattern-clip-${pc.id}`}
+                          onPointerDown={(e) => {
+                            if (e.altKey) {
+                              e.stopPropagation();
+                              const rect = e.currentTarget.parentElement!.getBoundingClientRect();
+                              const splitB = snapDawBeat((e.clientX - rect.left) / pxPerBeat, snap);
+                              const res = splitPatternClipAtBeatAction(pc.id, splitB);
+                              if (res) setSelectedPatternClipIds([res[0], res[1]]);
+                              return;
+                            }
+                            e.stopPropagation();
+                            setUi({
+                              selectedTrackId: track.id,
+                              selectedClipIds: [],
+                              bottomEditorOpen: true,
+                            });
+                            if (pc.kind === 'midi' && mc) {
+                              useStudioStore.getState().mutateProjectSilent((d) => {
+                                d.midi.activeClipId = mc.id;
+                              });
+                            } else if (pc.kind === 'sequence' && seq) {
+                              useStudioStore.getState().mutateProjectSilent((d) => {
+                                d.sequencer.activeSequenceId = seq.id;
+                              });
+                            }
+                            setSelectedPatternClipIds((prev) =>
+                              e.shiftKey
+                                ? prev.includes(pc.id)
+                                  ? prev.filter((x) => x !== pc.id)
+                                  : [...prev, pc.id].slice(-2)
+                                : [pc.id],
+                            );
+
+                            const startX = e.clientX;
+                            const origStart = pc.startBeat;
+                            beginTransaction('Move pattern clip');
+                            const onMove = (me: PointerEvent) => {
+                              const dxBeats = (me.clientX - startX) / pxPerBeat;
+                              movePatternClipAction(pc.id, snapDawBeat(origStart + dxBeats, snap));
+                            };
+                            const onUp = () => {
+                              window.removeEventListener('pointermove', onMove);
+                              window.removeEventListener('pointerup', onUp);
+                              window.removeEventListener('pointercancel', onUp);
+                              commitTransaction();
+                            };
+                            window.addEventListener('pointermove', onMove);
+                            window.addEventListener('pointerup', onUp);
+                            window.addEventListener('pointercancel', onUp);
+                          }}
+                          style={{
+                            position: 'absolute',
+                            left: pc.startBeat * pxPerBeat,
+                            top: 4,
+                            width: wPx,
+                            height: rowHeight - 8,
+                            background:
+                              pc.kind === 'midi' ? 'rgba(34, 197, 94, 0.12)' : 'rgba(168, 85, 247, 0.12)',
+                            border: `1.5px solid ${patSelected ? '#fff' : headerBg}`,
+                            borderRadius: 6,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            justifyContent: 'space-between',
+                            overflow: 'hidden',
+                            cursor: 'grab',
+                          }}
+                        >
+                          <div
+                            style={{
+                              height: 18,
+                              background: headerBg,
+                              color: '#07110b',
+                              fontSize: 10.5,
+                              fontWeight: 700,
+                              padding: '0 8px',
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              gap: 6,
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                            }}
+                          >
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {pc.kind === 'midi'
+                                ? `${mc?.name ?? 'MIDI'} (${track.instrument ?? mc?.instrument ?? 'piano'})`
+                                : `${seq?.name ?? 'Drums'} (${seq?.rows.length ?? 0}r)`}
+                            </span>
+                            <span>
+                              {pc.loop ? 'LOOP · ' : ''}
+                              {Math.round((pc.durationBeats / 4) * 10) / 10}b
+                            </span>
+                          </div>
+
+                          <div style={{ flex: 1, position: 'relative', overflow: 'hidden' }}>
+                            {pc.loop &&
+                              Array.from({ length: Math.max(0, cycleCount - 1) }, (_, idx) => (
+                                <div
+                                  key={idx}
+                                  style={{
+                                    position: 'absolute',
+                                    left: (idx + 1) * baseBeats * pxPerBeat,
+                                    top: 0,
+                                    bottom: 0,
+                                    borderLeft: '1px dashed rgba(255,255,255,0.3)',
+                                    pointerEvents: 'none',
+                                  }}
+                                />
+                              ))}
+                            {pc.kind === 'midi' &&
+                              mc &&
+                              Array.from({ length: cycleCount }, (_, cIdx) =>
+                                mc.notes.slice(0, 48).map((n) => {
+                                  const absB = cIdx * baseBeats + n.startBeat;
+                                  if (absB >= pc.durationBeats) return null;
+                                  const normPitch = Math.max(0, Math.min(1, (n.pitch - 36) / 48));
+                                  return (
+                                    <span
+                                      key={`${cIdx}:${n.id}`}
+                                      style={{
+                                        position: 'absolute',
+                                        left: absB * pxPerBeat,
+                                        width: Math.max(4, n.durationBeats * pxPerBeat),
+                                        bottom: `${12 + normPitch * 72}%`,
+                                        height: 3,
+                                        borderRadius: 2,
+                                        background: '#86efac',
+                                      }}
+                                    />
+                                  );
+                                }),
+                              )}
+                          </div>
+
+                          {/* Right resize handle */}
+                          <div
+                            data-testid={`daw-pattern-resize-${pc.id}`}
+                            onPointerDown={(e) => {
+                              e.stopPropagation();
+                              const startX = e.clientX;
+                              const origDur = pc.durationBeats;
+                              beginTransaction('Resize pattern clip');
+                              const onMove = (me: PointerEvent) => {
+                                const dxBeats = (me.clientX - startX) / pxPerBeat;
+                                const nextDur = Math.max(
+                                  0.25,
+                                  snapDawBeat(origDur + dxBeats, snap),
+                                );
+                                resizePatternClipAction(pc.id, nextDur);
+                              };
+                              const onUp = () => {
+                                window.removeEventListener('pointermove', onMove);
+                                window.removeEventListener('pointerup', onUp);
+                                window.removeEventListener('pointercancel', onUp);
+                                commitTransaction();
+                              };
+                              window.addEventListener('pointermove', onMove);
+                              window.addEventListener('pointerup', onUp);
+                              window.addEventListener('pointercancel', onUp);
+                            }}
+                            style={{
+                              position: 'absolute',
+                              right: 0,
+                              top: 0,
+                              bottom: 0,
+                              width: 8,
+                              cursor: 'ew-resize',
+                              background: 'rgba(255,255,255,0.14)',
+                            }}
+                          />
+                        </div>
+                      );
+                    })}
+
+                    {kind === 'instrument' && trackPatternClips.length === 0 && (
                       <div
                         data-testid={`instrument-lane-strip-${track.id}`}
                         style={{
@@ -1041,7 +1374,7 @@ export function DawView() {
                       </div>
                     )}
 
-                    {kind === 'sequencer' && (
+                    {kind === 'sequencer' && trackPatternClips.length === 0 && (
                       <div
                         data-testid={`sequencer-lane-strip-${track.id}`}
                         style={{

@@ -113,3 +113,12 @@ export async function setLastOpenedProjectId(projectId: string): Promise<void> {
     // Non-fatal
   }
 }
+
+export async function clearLastOpenedProjectId(): Promise<void> {
+  try {
+    const db = await getDb();
+    await db.delete('meta', 'lastProjectId');
+  } catch {
+    // Non-fatal
+  }
+}

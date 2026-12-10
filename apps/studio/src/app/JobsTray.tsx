@@ -15,11 +15,12 @@ export function JobsTray() {
         type="button"
         onClick={() => setOpen((o) => !o)}
         data-testid="jobs-tray-btn"
+        title="Background audio tasks (analysis, stem separation, export)"
         style={{
           borderColor: failedCount > 0 ? 'var(--status-err)' : runningCount > 0 ? 'var(--accent-lab)' : undefined,
         }}
       >
-        Jobs {runningCount > 0 ? `(${runningCount})` : jobs.length > 0 ? `(${jobs.length})` : ''}
+        Tasks {runningCount > 0 ? `(${runningCount})` : jobs.length > 0 ? `(${jobs.length})` : ''}
       </button>
 
       {open && (
@@ -41,7 +42,7 @@ export function JobsTray() {
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <strong>Jobs</strong>
+            <strong>Background Tasks</strong>
             {jobs.some((j) => j.status !== 'running') && (
               <button type="button" onClick={clearFinished} style={{ fontSize: 11, padding: '2px 6px' }}>
                 Clear finished

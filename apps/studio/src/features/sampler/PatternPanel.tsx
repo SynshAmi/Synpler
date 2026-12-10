@@ -19,6 +19,7 @@ import {
   exportPatternMidi,
   exportPatternWav,
   sendPatternToDaw,
+  sendSamplerPatternToPianoRoll,
   startSamplerPatternRecord,
   updatePatternInDaw,
 } from './sampler-actions.js';
@@ -219,7 +220,15 @@ export function PatternPanel() {
             onClick={() => void sendPatternToDaw(activePattern.id, dawPlacement)}
             style={{ borderColor: 'var(--accent-daw)' }}
           >
-            Send to DAW
+            Send Audio to DAW
+          </button>
+          <button
+            type="button"
+            data-testid="sampler-edit-piano-roll-btn"
+            onClick={() => sendSamplerPatternToPianoRoll(activePattern.id, dawPlacement)}
+            style={{ borderColor: 'var(--accent-midi)' }}
+          >
+            Edit in Piano Roll (MIDI)
           </button>
           {hasInDaw && (
             <button

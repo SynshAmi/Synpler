@@ -5,30 +5,40 @@ interface IconProps {
   style?: CSSProperties;
 }
 
-export function SynplerLogoMark({ size = 28 }: { size?: number }) {
+export function SynplerWordmark() {
   return (
     <span
+      data-testid="synpler-wordmark"
       style={{
-        width: size,
-        height: size,
-        borderRadius: Math.max(6, Math.round(size * 0.25)),
-        background: '#ff5634',
         display: 'inline-flex',
         alignItems: 'center',
-        justifyContent: 'center',
-        boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.22)',
-        flexShrink: 0,
+        gap: 7,
+        fontFamily: 'var(--font-display)',
+        fontSize: 15,
+        fontWeight: 700,
+        letterSpacing: '0.14em',
+        color: 'var(--text-primary)',
+        lineHeight: 1,
+        userSelect: 'none',
       }}
-      aria-hidden="true"
     >
-      <svg width={Math.round(size * 0.62)} height={Math.round(size * 0.62)} viewBox="0 0 20 20" fill="none">
-        <rect x="2" y="7" width="2.6" height="6" rx="1.3" fill="#fff" opacity="0.9" />
-        <rect x="6.5" y="3" width="2.6" height="14" rx="1.3" fill="#fff" />
-        <rect x="11" y="5.5" width="2.6" height="9" rx="1.3" fill="#fff" opacity="0.95" />
-        <rect x="15.5" y="2" width="2.6" height="16" rx="1.3" fill="#fff" />
-      </svg>
+      <span
+        aria-hidden="true"
+        style={{
+          width: 3,
+          height: 14,
+          background: 'var(--accent-primary)',
+          borderRadius: 1,
+        }}
+      />
+      <span>SYNPLER</span>
     </span>
   );
+}
+
+export function SynplerLogoMark({ size = 28 }: { size?: number }) {
+  void size;
+  return <SynplerWordmark />;
 }
 
 export function SidebarIcon({ size = 15, style }: IconProps) {

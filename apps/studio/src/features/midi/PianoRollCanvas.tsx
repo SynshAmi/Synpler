@@ -1,6 +1,6 @@
 import { nanoid } from 'nanoid';
 import { useEffect, useRef, useState } from 'react';
-import { midiToNoteName, snapBeatValue } from '../../audio/dsp/midi-editor.js';
+import { midiPitchToPadId, midiToNoteName, snapBeatValue } from '../../audio/dsp/midi-editor.js';
 import type { QuantizeGrid } from '../../audio/dsp/quantize.js';
 import {
   addMidiNoteAction,
@@ -70,18 +70,20 @@ export function PianoRollCanvas({
     height: number;
   } | null>(null);
 
+  const samplerPads = useStudioStore((s) => s.project.sampler.pads);
   const totalBeats = clip.lengthBars * 4;
   const gridWidth = Math.max(400, totalBeats * pxPerBeat);
   const gridHeight = PITCH_COUNT * rowHeight;
   const defaultNewDur = snap === 'off' ? 0.25 : snap === '1/4' ? 1 : snap === '1/8' ? 0.5 : snap === '1/16' ? 0.25 : 0.125;
 
-  // Center initial vertical scroll around Middle C (MIDI 60)
+  // Center initial vertical scroll around Pad A1 (MIDI 36..51) for sampler or Middle C (MIDI 60)
   useEffect(() => {
     const el = scrollContainerRef.current;
     if (!el) return;
-    const c4Row = MAX_PITCH - 68;
-    el.scrollTop = Math.max(0, c4Row * rowHeight);
-  }, [clip.id, rowHeight]);
+    const focusPitch = clip.instrument === 'sampler' ? 50 : 68;
+    const targetRow = MAX_PITCH - focusPitch;
+    el.scrollTop = Math.max(0, targetRow * rowHeight);
+  }, [clip.id, clip.instrument, rowHeight]);
 
   const latestRef = useRef({
     clip,
@@ -222,7 +224,7 @@ export function PianoRollCanvas({
       {/* Vertical Piano Keys (C0..C8) */}
       <div
         style={{
-          width: 64,
+          width: clip.instrument === 'sampler' ? 96 : 64,
           flexShrink: 0,
           position: 'sticky',
           left: 0,
@@ -260,7 +262,25 @@ export function PianoRollCanvas({
                 fontFamily: 'monospace',
               }}
             >
-              <span>{isC || black ? midiToNoteName(pitch) : ''}</span>
+              <span
+                style={{
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                  textAlign: 'left',
+                }}
+              >
+                {clip.instrument === 'sampler'
+                  ? (() => {
+                      const pid = midiPitchToPadId(pitch);
+                      if (!pid) return isC ? midiToNoteName(pitch) : '';
+                      const p = samplerPads[pid];
+                      return p?.name ? `${pid} · ${p.name}` : `Pad ${pid}`;
+                    })()
+                  : isC || black
+                    ? midiToNoteName(pitch)
+                    : ''}
+              </span>
               <span style={{ opacity: 0.45 }}>{pitch}</span>
             </button>
           );

@@ -1,7 +1,19 @@
 import { nanoid } from 'nanoid';
-import type { Note } from '../../state/schema.js';
+import { PAD_IDS, type Note, type PadId } from '../../state/schema.js';
 import type { QuantizeGrid } from './quantize.js';
 import { secToBeats } from './time.js';
+
+export const PAD_MIDI_BASE = 36;
+
+export function padIdToMidiPitch(padId: PadId): number {
+  const idx = PAD_IDS.indexOf(padId);
+  return PAD_MIDI_BASE + (idx >= 0 ? idx : 0);
+}
+
+export function midiPitchToPadId(pitch: number): PadId | null {
+  const idx = Math.round(pitch) - PAD_MIDI_BASE;
+  return idx >= 0 && idx < PAD_IDS.length ? PAD_IDS[idx]! : null;
+}
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'] as const;
 

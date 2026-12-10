@@ -9,6 +9,7 @@ import { exportProjectAsZip, importProjectFromZip } from '../storage/zip-project
 export function ProjectsScreen() {
   const projectList = useStudioStore((s) => s.projectList);
   const currentProjectId = useStudioStore((s) => s.project.id);
+  const hasActiveProject = useStudioStore((s) => s.ui.hasActiveProject);
   const setUi = useStudioStore((s) => s.setUi);
 
   const [newName, setNewName] = useState('');
@@ -62,7 +63,7 @@ export function ProjectsScreen() {
   };
 
   return (
-    <div style={{ padding: 28, maxWidth: 920, margin: '0 auto', width: '100%' }}>
+    <div data-testid="projects-screen" style={{ padding: 28, maxWidth: 920, margin: '0 auto', width: '100%' }}>
       <div
         className="studio-card"
         style={{
@@ -102,9 +103,11 @@ export function ProjectsScreen() {
           >
             {zipBusy ? 'Working...' : 'Import ZIP'}
           </button>
-          <button type="button" className="btn-pill btn-cyan" onClick={() => setUi({ activeScreen: 'studio' })}>
-            Back to Studio
-          </button>
+          {hasActiveProject && (
+            <button type="button" className="btn-pill btn-cyan" onClick={() => setUi({ activeScreen: 'studio' })}>
+              Back to Studio
+            </button>
+          )}
         </div>
       </div>
 
@@ -144,8 +147,22 @@ export function ProjectsScreen() {
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        {projectList.length === 0 && (
+          <div
+            data-testid="projects-empty-state"
+            className="studio-card"
+            style={{
+              padding: 28,
+              textAlign: 'center',
+              color: 'var(--text-secondary)',
+              fontSize: 13.5,
+            }}
+          >
+            No projects yet. Create a new project above or import a ZIP backup to get started.
+          </div>
+        )}
         {projectList.map((item) => {
-          const isCurrent = item.id === currentProjectId;
+          const isCurrent = hasActiveProject && item.id === currentProjectId;
           return (
             <div
               key={item.id}
@@ -229,7 +246,7 @@ export function ProjectsScreen() {
                 >
                   Export ZIP
                 </button>
-                <button type="button" className="btn-pill btn-compact btn-danger" onClick={() => setConfirmDeleteId(item.id)}>
+                <button type="button" data-testid={`project-delete-btn-${item.id}`} className="btn-pill btn-compact btn-danger" onClick={() => setConfirmDeleteId(item.id)}>
                   Delete
                 </button>
               </div>
@@ -254,6 +271,7 @@ export function ProjectsScreen() {
               </button>
               <button
                 type="button"
+                data-testid="confirm-delete-project-btn"
                 className="btn-pill btn-danger"
                 onClick={async () => {
                   const id = confirmDeleteId;

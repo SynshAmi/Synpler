@@ -1,7 +1,10 @@
 import { nanoid } from 'nanoid';
 import { encodeStandardMidiFile } from '../../audio/dsp/midi-file.js';
+import { midiPitchToPadId } from '../../audio/dsp/midi-editor.js';
+import { dbToGain } from '../../audio/dsp/time.js';
 import { renderMidiClipOffline } from '../../audio/engine/midi-engine.js';
 import { auditionMidiKey } from '../../audio/engine/midi-instruments.js';
+import { triggerLivePad } from '../../audio/engine/sampler-engine.js';
 import { transportEngine } from '../../audio/engine/transport.js';
 import { toAppError } from '../../errors.js';
 import { useJobsStore } from '../../jobs/registry.js';
@@ -9,7 +12,7 @@ import {
   placeMidiRenderInDawAction,
   updateMidiRenderInDawAction,
 } from '../../state/actions/midi.js';
-import type { Asset } from '../../state/schema.js';
+import type { Asset, InstrumentId } from '../../state/schema.js';
 import { useStudioStore } from '../../state/store.js';
 import { writeAssetBytes, writePeaksBytes } from '../../storage/opfs.js';
 import { computePeaksInWorker, encodeWavInWorker } from '../../workers/codec-client.js';
@@ -30,11 +33,28 @@ function triggerDownload(bytes: Uint8Array, mime: string, fileName: string): voi
 }
 
 export async function auditionPianoRollPitch(
-  instrument: 'piano' | 'synth',
+  instrument: InstrumentId,
   pitch: number,
   gainDb: number,
 ): Promise<void> {
   const { moduleBus } = await transportEngine.getModuleBuses();
+  if (instrument === 'sampler') {
+    const { project } = useStudioStore.getState();
+    const padId = midiPitchToPadId(pitch);
+    const pad = padId ? project.sampler.pads[padId] : undefined;
+    if (pad) {
+      await triggerLivePad({
+        projectId: project.id,
+        pad,
+        assets: project.assets,
+        slicesByAsset: project.sampler.slicesByAsset,
+        destination: moduleBus,
+        playbackMode: project.sampler.playbackMode ?? 'poly',
+        gainMultiplier: dbToGain(gainDb),
+      });
+    }
+    return;
+  }
   await auditionMidiKey(instrument, pitch, gainDb, moduleBus);
 }
 
@@ -48,6 +68,7 @@ export async function renderMidiClipToAsset(clipId: string): Promise<Asset | nul
     bpm: project.bpm,
     masterGainDb: project.daw.masterGainDb,
     seamlessSecondPass: true,
+    project,
   });
 
   const chs = [rendered.getChannelData(0), rendered.getChannelData(1)];

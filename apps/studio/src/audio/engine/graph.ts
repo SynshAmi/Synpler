@@ -1,10 +1,60 @@
 import * as Tone from 'tone';
 import type { AutomationLane, Project, Track } from '../../state/schema.js';
+import { midiPitchToPadId } from '../dsp/midi-editor.js';
 import { computeClipSegments } from '../dsp/segments.js';
+import { stepStartBeat } from '../dsp/sequencer-helpers.js';
 import { beatsToSec, dbToGain } from '../dsp/time.js';
 import type { BufferLookup } from './buffer-cache.js';
+import { triggerBuiltinDrumVoice } from './drum-synth.js';
 import { createMasterChain, type MasterChainNodes } from './master.js';
+import { scheduleMidiNote } from './midi-instruments.js';
 import { getSeededReverbIr } from './reverb-ir.js';
+import { resolvePadSourceRegion, scheduleSingleVoice } from './sampler-engine.js';
+
+export function collectDawAssetRefs(project: Project): Array<{ assetId: string; reverse: boolean }> {
+  const needed: Array<{ assetId: string; reverse: boolean }> = [];
+  const seen = new Set<string>();
+  const add = (assetId: string, reverse: boolean) => {
+    const k = `${assetId}:${reverse}`;
+    if (!seen.has(k)) {
+      seen.add(k);
+      needed.push({ assetId, reverse });
+    }
+  };
+  for (const clip of Object.values(project.daw.clips)) {
+    add(clip.assetId, clip.reverse);
+  }
+  for (const pc of Object.values(project.daw.patternClips ?? {})) {
+    if (pc.kind === 'sequence') {
+      const seq = project.sequencer.sequences[pc.refId];
+      if (!seq) continue;
+      for (const row of seq.rows) {
+        if (row.source.kind === 'asset') add(row.source.assetId, false);
+        if (row.source.kind === 'pad') {
+          const pad = project.sampler.pads[row.source.padId];
+          if (pad) {
+            const res = resolvePadSourceRegion(pad, project.assets, project.sampler.slicesByAsset);
+            if (res) add(res.asset.id, pad.reverse);
+          }
+        }
+      }
+    } else if (pc.kind === 'midi') {
+      const mc = project.midi.clips[pc.refId];
+      const track = project.daw.tracks[pc.trackId];
+      const inst = track?.instrument ?? mc?.instrument;
+      if (mc && inst === 'sampler') {
+        for (const n of mc.notes) {
+          const pid = midiPitchToPadId(n.pitch);
+          const pad = pid ? project.sampler.pads[pid] : undefined;
+          if (!pad) continue;
+          const res = resolvePadSourceRegion(pad, project.assets, project.sampler.slicesByAsset);
+          if (res) add(res.asset.id, pad.reverse);
+        }
+      }
+    }
+  }
+  return needed;
+}
 
 export interface TrackNodes {
   trackId: string;
@@ -245,6 +295,7 @@ export function scheduleDaw(
   fromBeat: number,
   untilBeat: number,
   startAtSec: number,
+  pianoBuffers?: Map<number, AudioBuffer>,
 ): ScheduledSourceHandle[] {
   const handles: ScheduledSourceHandle[] = [];
   const bpm = project.bpm;
@@ -335,6 +386,158 @@ export function scheduleDaw(
           clipGain.disconnect();
         },
       });
+    }
+  }
+
+  // Schedule MIDI & Sequencer pattern clips on arrangement tracks
+  for (const pc of Object.values(project.daw.patternClips ?? {})) {
+    const tNodes = graph.tracks.get(pc.trackId);
+    if (!tNodes) continue;
+    const pcStart = pc.startBeat;
+    const pcEnd = pc.startBeat + pc.durationBeats;
+    const winStart = Math.max(fromBeat, pcStart);
+    const winEnd = Math.min(untilBeat, pcEnd);
+    if (winEnd <= winStart + 1e-6) continue;
+
+    if (pc.kind === 'midi') {
+      const mc = project.midi.clips[pc.refId];
+      if (!mc) continue;
+      const baseBeats = Math.max(4, mc.lengthBars * 4);
+      const track = project.daw.tracks[pc.trackId];
+      const inst = track?.instrument ?? mc.instrument;
+      const firstCycle = pc.loop ? Math.max(0, Math.floor((winStart - pcStart) / baseBeats)) : 0;
+      const lastCycle = pc.loop ? Math.max(0, Math.floor((winEnd - pcStart - 1e-6) / baseBeats)) : 0;
+
+      for (let cycle = firstCycle; cycle <= lastCycle; cycle++) {
+        const cycleStart = pcStart + cycle * baseBeats;
+        for (const n of mc.notes) {
+          if (n.startBeat >= baseBeats) continue;
+          const absBeat = cycleStart + n.startBeat;
+          if (absBeat < winStart - 1e-6 || absBeat >= winEnd - 1e-6) continue;
+          const when = startAtSec + beatsToSec(absBeat - fromBeat, bpm);
+          const durBeats = Math.min(n.durationBeats, Math.max(0.05, pcEnd - absBeat));
+          const durationSec = beatsToSec(durBeats, bpm);
+
+          if (inst === 'sampler') {
+            const padId = midiPitchToPadId(n.pitch);
+            const pad = padId ? project.sampler.pads[padId] : undefined;
+            if (!pad) continue;
+            const res = resolvePadSourceRegion(pad, project.assets, project.sampler.slicesByAsset);
+            if (!res) continue;
+            const buf = buffers.get(res.asset.id, pad.reverse);
+            if (!buf) continue;
+            scheduleSingleVoice({
+              ctx: graph.rawCtx,
+              destination: tNodes.input,
+              buffer: buf,
+              pad,
+              regionStartSec: res.startSec,
+              regionEndSec: res.endSec,
+              usesVariantBuffer: false,
+              when,
+              gateDurationSec: durationSec,
+              registerLive: false,
+              gainMultiplier: Math.max(0.05, Math.min(1, n.velocity)) * dbToGain(mc.gainDb + pc.gainDb),
+            });
+          } else {
+            scheduleMidiNote({
+              ctx: graph.rawCtx,
+              destination: tNodes.input,
+              instrument: inst,
+              pitch: n.pitch,
+              velocity: n.velocity,
+              gainDb: mc.gainDb + pc.gainDb,
+              when,
+              durationSec,
+              pianoBuffers,
+            });
+          }
+        }
+      }
+      continue;
+    }
+
+    const seq = project.sequencer.sequences[pc.refId];
+    if (!seq) continue;
+    const seqSteps = Math.max(16, (seq.lengthBars ?? 1) * 16);
+    const baseBeats = (seqSteps / 16) * 4;
+    const anyRowSolo = seq.rows.some((r) => r.solo);
+    const firstCycle = pc.loop ? Math.max(0, Math.floor((winStart - pcStart) / baseBeats)) : 0;
+    const lastCycle = pc.loop ? Math.max(0, Math.floor((winEnd - pcStart - 1e-6) / baseBeats)) : 0;
+
+    for (let cycle = firstCycle; cycle <= lastCycle; cycle++) {
+      const cycleStart = pcStart + cycle * baseBeats;
+      for (let s = 0; s < seqSteps; s++) {
+        const barInCycle = Math.floor(s / 16);
+        const stepInBar = s % 16;
+        const absBeat = cycleStart + barInCycle * 4 + stepStartBeat(stepInBar, seq.swing);
+        if (absBeat < winStart - 1e-6 || absBeat >= winEnd - 1e-6) continue;
+        const when = startAtSec + beatsToSec(absBeat - fromBeat, bpm);
+
+        for (const row of seq.rows) {
+          if (row.mute || (anyRowSolo && !row.solo)) continue;
+          const stepVal = row.steps[s] ?? 0;
+          if (stepVal === 0) continue;
+          const velGain = (stepVal === 2 ? 1.0 : 0.75) * dbToGain(pc.gainDb);
+
+          if (row.source.kind === 'builtin') {
+            triggerBuiltinDrumVoice({
+              ctx: graph.rawCtx,
+              destination: tNodes.input,
+              voice: row.source.voice,
+              tune: row.source.tune,
+              decay: row.source.decay,
+              velocityGain: velGain,
+              rowGainDb: row.gainDb,
+              pan: row.pan,
+              when,
+            });
+          } else if (row.source.kind === 'asset') {
+            const buf = buffers.get(row.source.assetId, false);
+            if (!buf) continue;
+            const src = graph.rawCtx.createBufferSource();
+            src.buffer = buf;
+            const g = graph.rawCtx.createGain();
+            g.gain.setValueAtTime(velGain * dbToGain(row.gainDb), when);
+            const p = graph.rawCtx.createStereoPanner();
+            p.pan.setValueAtTime(Math.max(-1, Math.min(1, row.pan)), when);
+            src.connect(g);
+            g.connect(p);
+            p.connect(tNodes.input);
+            const offset = Math.max(0, Math.min(buf.duration - 0.005, row.source.startSec));
+            const dur = Math.max(0.01, Math.min(buf.duration - offset, row.source.endSec - offset));
+            src.start(when, offset, dur);
+            handles.push({
+              stop: () => {
+                try {
+                  src.stop();
+                } catch {
+                  // Already stopped
+                }
+              },
+            });
+          } else if (row.source.kind === 'pad') {
+            const pad = project.sampler.pads[row.source.padId];
+            if (!pad) continue;
+            const res = resolvePadSourceRegion(pad, project.assets, project.sampler.slicesByAsset);
+            if (!res) continue;
+            const buf = buffers.get(res.asset.id, pad.reverse);
+            if (!buf) continue;
+            scheduleSingleVoice({
+              ctx: graph.rawCtx,
+              destination: tNodes.input,
+              buffer: buf,
+              pad,
+              regionStartSec: res.startSec,
+              regionEndSec: res.endSec,
+              usesVariantBuffer: false,
+              when,
+              registerLive: false,
+              gainMultiplier: velGain * dbToGain(row.gainDb),
+            });
+          }
+        }
+      }
     }
   }
 

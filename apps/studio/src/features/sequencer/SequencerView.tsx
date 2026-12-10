@@ -2,12 +2,16 @@ import { useState } from 'react';
 import { BUILTIN_VOICE_LABELS, SEQ_STEP_COUNT } from '../../audio/dsp/sequencer-helpers.js';
 import { sequencerTransport } from '../../audio/engine/sequencer-transport.js';
 import { transportEngine } from '../../audio/engine/transport.js';
+import { importAudioFiles } from '../import/import-files.js';
+import { DRUM_KITS } from './sequencer-kits.js';
 import {
   addSequenceRowAction,
+  applyDrumKitAction,
   clearSequenceStepsAction,
   createSequenceAction,
   deleteSequenceAction,
   duplicateSequenceAction,
+  extendSequenceBarsAction,
   moveSequenceRowAction,
   removeSequenceRowAction,
   renameSequenceAction,
@@ -22,6 +26,7 @@ import {
   MAX_SEQ_ROWS,
   PAD_IDS,
   type BuiltinVoice,
+  type DrumKitId,
   type PadId,
   type RowSource,
   type Track,
@@ -66,12 +71,17 @@ export function SequencerView({ scopedSequenceId, trackContext }: SequencerViewP
   const [placement, setPlacement] = useState<'bar1' | 'playhead'>('bar1');
   const [dropActiveRowId, setDropActiveRowId] = useState<string | null>(null);
   const [addDropActive, setAddDropActive] = useState(false);
+  const [pageBar, setPageBar] = useState(0);
 
   if (!activeSeq) return null;
 
   const isPlaying = sequencerTransport.isPlaying();
   const sequencesList = Object.values(seqState.sequences);
   const assetsList = Object.values(project.assets);
+
+  const lengthBars = Math.max(1, activeSeq.lengthBars ?? 1);
+  const activePageBar = Math.min(pageBar, lengthBars - 1);
+  const stepOffset = activePageBar * SEQ_STEP_COUNT;
 
   const seqRenderAssetIds = new Set(
     assetsList
@@ -292,6 +302,36 @@ export function SequencerView({ scopedSequenceId, trackContext }: SequencerViewP
           >
             Clear
           </button>
+
+          <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12 }}>
+            <span>Kit</span>
+            <select
+              aria-label="Drum Kit"
+              data-testid="seq-kit-select"
+              value={activeSeq.kitId ?? 'acoustic'}
+              onChange={(e) => applyDrumKitAction(activeSeq.id, e.target.value as DrumKitId)}
+              style={{ fontSize: 12 }}
+            >
+              {DRUM_KITS.map((k) => (
+                <option key={k.id} value={k.id} title={k.description}>
+                  {k.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <button
+            type="button"
+            data-testid="seq-extend-bar-btn"
+            title="Add 1 empty bar to this sequence without duplicating existing hits"
+            onClick={() => {
+              extendSequenceBarsAction(activeSeq.id, 1);
+              setPageBar(lengthBars);
+            }}
+            style={{ fontSize: 12, borderColor: 'var(--accent-sequencer)' }}
+          >
+            + Extend 1 Bar ({lengthBars} {lengthBars === 1 ? 'bar' : 'bars'})
+          </button>
         </div>
       </div>
 
@@ -309,7 +349,29 @@ export function SequencerView({ scopedSequenceId, trackContext }: SequencerViewP
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <span>1 bar · 16 steps · Click: step (0.75) · Shift+click: accent (1.0)</span>
+          <span>
+            {lengthBars} {lengthBars === 1 ? 'bar' : 'bars'} · {lengthBars * 16} steps · Click: step (0.75) · Shift+click: accent (1.0)
+          </span>
+          {lengthBars > 1 && (
+            <div style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+              {Array.from({ length: lengthBars }, (_, bIdx) => (
+                <button
+                  key={bIdx}
+                  type="button"
+                  data-testid={`seq-bar-page-${bIdx}`}
+                  onClick={() => setPageBar(bIdx)}
+                  style={{
+                    fontSize: 11,
+                    padding: '2px 7px',
+                    borderColor: activePageBar === bIdx ? 'var(--accent-sequencer)' : undefined,
+                    color: activePageBar === bIdx ? 'var(--accent-sequencer)' : undefined,
+                  }}
+                >
+                  Bar {bIdx + 1}
+                </button>
+              ))}
+            </div>
+          )}
           <span className="mono" style={{ color: 'var(--text-secondary)' }}>
             ({activeSeq.rows.length}/{MAX_SEQ_ROWS} rows)
           </span>
@@ -559,6 +621,42 @@ export function SequencerView({ scopedSequenceId, trackContext }: SequencerViewP
                   >
                     ×
                   </button>
+                  <label
+                    title="Import custom audio sample into this drum slot"
+                    style={{
+                      padding: '1px 5px',
+                      fontSize: 10,
+                      border: '1px solid var(--border-subtle)',
+                      borderRadius: 4,
+                      cursor: 'pointer',
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    + File
+                    <input
+                      type="file"
+                      accept="audio/*"
+                      data-testid={`seq-row-import-${rowIdx}`}
+                      style={{ display: 'none' }}
+                      onChange={(e) => {
+                        const files = e.target.files;
+                        if (!files || files.length === 0) return;
+                        void importAudioFiles(files).then(({ importedIds }) => {
+                          const aid = importedIds[0];
+                          if (!aid) return;
+                          const a = useStudioStore.getState().project.assets[aid];
+                          if (!a) return;
+                          setSequenceRowSourceAction(
+                            activeSeq.id,
+                            row.id,
+                            { kind: 'asset', assetId: a.id, startSec: 0, endSec: a.durationSec },
+                            a.name,
+                          );
+                        });
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
                 </div>
 
                 {/* Source selector */}
@@ -852,18 +950,19 @@ export function SequencerView({ scopedSequenceId, trackContext }: SequencerViewP
                 </div>
               </div>
 
-              {/* 16 Step Buttons */}
-              {Array.from({ length: SEQ_STEP_COUNT }, (_, stepIdx) => {
+              {/* 16 Step Buttons for active bar */}
+              {Array.from({ length: SEQ_STEP_COUNT }, (_, localStepIdx) => {
+                const stepIdx = stepOffset + localStepIdx;
                 const val = row.steps[stepIdx] ?? 0;
-                const beatGroupOdd = Math.floor(stepIdx / 4) % 2 === 1;
+                const beatGroupOdd = Math.floor(localStepIdx / 4) % 2 === 1;
                 const isNow = ui.sequencerCurrentStep === stepIdx;
                 return (
                   <button
                     key={stepIdx}
                     type="button"
-                    data-testid={`seq-step-${rowIdx}-${stepIdx}`}
+                    data-testid={`seq-step-${rowIdx}-${localStepIdx}`}
                     aria-pressed={val > 0}
-                    aria-label={`${row.name} step ${stepIdx + 1} (${val === 2 ? 'accent' : val === 1 ? 'on' : 'off'})`}
+                    aria-label={`${row.name} bar ${activePageBar + 1} step ${localStepIdx + 1} (${val === 2 ? 'accent' : val === 1 ? 'on' : 'off'})`}
                     onClick={(e) => {
                       const nextVal: 0 | 1 | 2 = e.shiftKey
                         ? val === 2

@@ -4,6 +4,7 @@ import { useStudioStore } from '../state/store.js';
 import { enqueueSave, flushAutosave, initAutosave } from './autosave.js';
 import { runStartupGc } from './gc.js';
 import {
+  clearLastOpenedProjectId,
   deleteProjectRecord,
   getLastOpenedProjectId,
   listProjectSummaries,
@@ -79,12 +80,12 @@ export async function deleteProjectById(projectId: string): Promise<void> {
   const summaries = await listProjectSummaries();
 
   if (currentId === projectId) {
-    if (summaries.length > 0) {
-      await openProjectById(summaries[0]!.id);
-    } else {
-      await createNewProject('Untitled Project');
-      return;
-    }
+    await clearLastOpenedProjectId();
+    useStudioStore.getState().setUi({
+      hasActiveProject: false,
+      activeScreen: 'projects',
+      transportPlaying: false,
+    });
   }
   useStudioStore.getState().setProjectList(summaries);
   await refreshQuotaInfo();

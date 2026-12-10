@@ -236,11 +236,35 @@ export function addTrackAction(name?: string, kind: TrackKind = 'audio'): string
       draft.midi.activeClipId = midiId;
       track.instrument = 'piano';
       track.midiClipId = midiId;
+      if (!draft.daw.patternClips) draft.daw.patternClips = {};
+      const patClipId = nanoid();
+      draft.daw.patternClips[patClipId] = {
+        id: patClipId,
+        trackId: track.id,
+        kind: 'midi',
+        refId: midiId,
+        startBeat: 0,
+        durationBeats: 8,
+        loop: false,
+        gainDb: 0,
+      };
     } else if (kind === 'sequencer') {
       const seq = createDefaultSequence(resolvedName);
       draft.sequencer.sequences[seq.id] = seq;
       draft.sequencer.activeSequenceId = seq.id;
       track.sequenceId = seq.id;
+      if (!draft.daw.patternClips) draft.daw.patternClips = {};
+      const patClipId = nanoid();
+      draft.daw.patternClips[patClipId] = {
+        id: patClipId,
+        trackId: track.id,
+        kind: 'sequence',
+        refId: seq.id,
+        startBeat: 0,
+        durationBeats: 4,
+        loop: false,
+        gainDb: 0,
+      };
     }
 
     draft.daw.tracks[track.id] = track;

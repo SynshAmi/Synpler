@@ -152,10 +152,14 @@ export interface SeqRow {
   solo: boolean;
 }
 
+export type DrumKitId = 'acoustic' | 'electronic' | 'hiphop' | 'percussion' | 'empty';
+
 export interface Sequence {
   id: string;
   name: string;
   swing: number;
+  lengthBars?: number;
+  kitId?: DrumKitId;
   rows: SeqRow[];
 }
 
@@ -172,11 +176,28 @@ export interface Note {
   velocity: number;
 }
 
+export const BUILTIN_INSTRUMENTS = [
+  { id: 'piano', label: 'Grand Piano', category: 'Keys' },
+  { id: 'epiano', label: 'Electric Piano', category: 'Keys' },
+  { id: 'organ', label: 'Tonewheel Organ', category: 'Keys' },
+  { id: 'synth', label: 'Analog Synth', category: 'Synths & Bass' },
+  { id: 'bass', label: 'Sub & Analog Bass', category: 'Synths & Bass' },
+  { id: 'lead', label: 'Bright Lead', category: 'Synths & Bass' },
+  { id: 'pad', label: 'Warm Pad', category: 'Pads & Atmosphere' },
+  { id: 'ambient', label: 'Atmospheric Wash', category: 'Pads & Atmosphere' },
+  { id: 'pluck', label: 'Crisp Pluck', category: 'Plucks & Mallets' },
+  { id: 'marimba', label: 'Warm Marimba', category: 'Plucks & Mallets' },
+  { id: 'strings', label: 'Ensemble Strings', category: 'Strings' },
+  { id: 'sampler', label: 'Sampler Pads (MIDI)', category: 'Sampler' },
+] as const;
+
+export type InstrumentId = (typeof BUILTIN_INSTRUMENTS)[number]['id'];
+
 export interface MidiClip {
   id: string;
   name: string;
   lengthBars: number;
-  instrument: 'piano' | 'synth';
+  instrument: InstrumentId;
   gainDb: number;
   notes: Note[];
   sourceAssetId?: string;
@@ -208,7 +229,7 @@ export interface AutomationLane {
 }
 
 export type TrackKind = 'audio' | 'instrument' | 'sequencer' | 'sampler';
-export type TrackInstrument = 'piano' | 'synth';
+export type TrackInstrument = InstrumentId;
 
 export const PROJECT_KEY_ROOTS = [
   'C',
@@ -263,10 +284,23 @@ export interface Clip {
   reverse: boolean;
 }
 
+export interface PatternClip {
+  id: string;
+  trackId: string;
+  kind: 'midi' | 'sequence';
+  refId: string;
+  startBeat: number;
+  durationBeats: number;
+  loop: boolean;
+  offsetBeats?: number;
+  gainDb: number;
+}
+
 export interface DawState {
   trackOrder: string[];
   tracks: Record<string, Track>;
   clips: Record<string, Clip>;
+  patternClips?: Record<string, PatternClip>;
   loopRegion: { enabled: boolean; startBeat: number; endBeat: number };
   masterGainDb: number;
 }
@@ -567,17 +601,27 @@ const SeqRowSchema: z.ZodType<SeqRow> = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   source: RowSourceSchema,
-  steps: z.array(z.union([z.literal(0), z.literal(1), z.literal(2)])).length(16),
+  steps: z.array(z.union([z.literal(0), z.literal(1), z.literal(2)])).min(16),
   gainDb: z.number(),
   pan: z.number().min(-1).max(1),
   mute: z.boolean(),
   solo: z.boolean(),
 });
 
+const DrumKitIdSchema: z.ZodType<DrumKitId> = z.enum([
+  'acoustic',
+  'electronic',
+  'hiphop',
+  'percussion',
+  'empty',
+]);
+
 const SequenceSchema: z.ZodType<Sequence> = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   swing: z.number().min(50).max(75),
+  lengthBars: z.number().int().min(1).max(64).optional(),
+  kitId: DrumKitIdSchema.optional(),
   rows: z.array(SeqRowSchema),
 });
 
@@ -589,11 +633,26 @@ const NoteSchema: z.ZodType<Note> = z.object({
   velocity: z.number().min(0).max(1),
 });
 
+const InstrumentIdSchema: z.ZodType<InstrumentId> = z.enum([
+  'piano',
+  'epiano',
+  'organ',
+  'synth',
+  'bass',
+  'lead',
+  'pad',
+  'ambient',
+  'pluck',
+  'marimba',
+  'strings',
+  'sampler',
+]);
+
 const MidiClipSchema: z.ZodType<MidiClip> = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   lengthBars: z.number().int().min(1).max(64),
-  instrument: z.enum(['piano', 'synth']),
+  instrument: InstrumentIdSchema,
   gainDb: z.number(),
   notes: z.array(NoteSchema),
   sourceAssetId: z.string().optional(),
@@ -648,7 +707,7 @@ const TrackSchema: z.ZodType<Track> = z.object({
   name: z.string().min(1),
   color: z.string().min(1),
   kind: z.enum(['audio', 'instrument', 'sequencer', 'sampler']).optional(),
-  instrument: z.enum(['piano', 'synth']).optional(),
+  instrument: InstrumentIdSchema.optional(),
   midiClipId: z.string().min(1).optional(),
   sequenceId: z.string().min(1).optional(),
   samplerSourceAssetId: z.string().min(1).optional(),
@@ -658,6 +717,18 @@ const TrackSchema: z.ZodType<Track> = z.object({
   solo: z.boolean(),
   fx: FxChainSchema,
   automation: z.array(AutomationLaneSchema),
+});
+
+const PatternClipSchema: z.ZodType<PatternClip> = z.object({
+  id: z.string().min(1),
+  trackId: z.string().min(1),
+  kind: z.enum(['midi', 'sequence']),
+  refId: z.string().min(1),
+  startBeat: z.number().nonnegative(),
+  durationBeats: z.number().positive(),
+  loop: z.boolean(),
+  offsetBeats: z.number().nonnegative().optional(),
+  gainDb: z.number(),
 });
 
 const ClipSchema: z.ZodType<Clip> = z.object({
@@ -707,6 +778,7 @@ export const ProjectSchema: z.ZodType<Project> = z.object({
     trackOrder: z.array(z.string()),
     tracks: z.record(z.string(), TrackSchema),
     clips: z.record(z.string(), ClipSchema),
+    patternClips: z.record(z.string(), PatternClipSchema).optional(),
     loopRegion: z.object({
       enabled: z.boolean(),
       startBeat: z.number().nonnegative(),

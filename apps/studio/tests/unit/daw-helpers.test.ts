@@ -5,6 +5,8 @@ import {
   computeSnappedClipTrimLeft,
   computeSnappedClipTrimRight,
   computeTempoMatchRatio,
+  mapPlayedBeatsToTimelineBeat,
+  sliceLoopPlaybackSegments,
   snapDawBeat,
   trimRenderTailFrames,
 } from '../../src/audio/dsp/daw-helpers.js';
@@ -180,5 +182,51 @@ describe('M5 DAW helpers', () => {
         loopSnapEnabled: false,
       }),
     ).toEqual({ startBeat: 1.125, endBeat: 5.425 });
+  });
+
+  it('maps played beats and slices short/multi-pass loop segments without drift or overhang', () => {
+    // Linear pre-loop arrival from beat 0 into [4, 8), then repeating continuously
+    expect(
+      mapPlayedBeatsToTimelineBeat({
+        startOriginBeat: 0,
+        playedBeats: 3.5,
+        loopActive: true,
+        loopStart: 4,
+        loopEnd: 8,
+      }),
+    ).toBeCloseTo(3.5, 5);
+    expect(
+      mapPlayedBeatsToTimelineBeat({
+        startOriginBeat: 0,
+        playedBeats: 8.0,
+        loopActive: true,
+        loopStart: 4,
+        loopEnd: 8,
+      }),
+    ).toBeCloseTo(4.0, 5);
+    expect(
+      mapPlayedBeatsToTimelineBeat({
+        startOriginBeat: 0,
+        playedBeats: 10.5,
+        loopActive: true,
+        loopStart: 4,
+        loopEnd: 8,
+      }),
+    ).toBeCloseTo(6.5, 5);
+
+    // Short 1-beat loop [2, 3) spanning 2.5 played beats produces 3 contiguous slices
+    const slices = sliceLoopPlaybackSegments({
+      startOriginBeat: 2,
+      fromPlayedBeat: 0,
+      untilPlayedBeat: 2.5,
+      loopActive: true,
+      loopStart: 2,
+      loopEnd: 3,
+    });
+    expect(slices).toEqual([
+      { fromBeat: 2, untilBeat: 3, playedStartOffset: 0 },
+      { fromBeat: 2, untilBeat: 3, playedStartOffset: 1 },
+      { fromBeat: 2, untilBeat: 2.5, playedStartOffset: 2 },
+    ]);
   });
 });

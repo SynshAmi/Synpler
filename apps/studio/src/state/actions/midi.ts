@@ -4,6 +4,7 @@ import {
   createDefaultTrack,
   type Asset,
   type Clip,
+  type InstrumentId,
   type MidiClip,
   type Note,
 } from '../schema.js';
@@ -88,7 +89,7 @@ export function updateMidiClipSettingsAction(
   clipId: string,
   patch: {
     lengthBars?: number;
-    instrument?: 'piano' | 'synth';
+    instrument?: InstrumentId;
     gainDb?: number;
   },
 ): void {

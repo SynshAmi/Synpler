@@ -9,6 +9,7 @@ import {
   setProjectKeyAction,
   setProjectTimeSigAction,
 } from '../state/actions/project.js';
+import { setDawLoopRegionAction } from '../state/actions/daw.js';
 import {
   MAX_BPM,
   MIN_BPM,
@@ -27,7 +28,7 @@ import {
   SettingsIcon,
   SidebarIcon,
   StopIcon,
-  SynplerLogoMark,
+  SynplerWordmark,
   UndoIcon,
 } from '../ui/Icons.js';
 import { JobsTray } from './JobsTray.js';
@@ -43,6 +44,7 @@ export function TopBar({ onOpenSettings }: TopBarProps) {
   const bpm = useStudioStore((s) => s.project.bpm);
   const projectKey = useStudioStore((s) => s.project.key) ?? 'C';
   const projectScale = useStudioStore((s) => s.project.scale) ?? 'major';
+  const loopEnabled = useStudioStore((s) => s.project.daw.loopRegion.enabled);
   const projectTimeSig = useStudioStore((s) => s.project.timeSig) ?? DEFAULT_TIME_SIG;
   const undoStack = useStudioStore((s) => s.undoState.undoStack);
   const redoStack = useStudioStore((s) => s.undoState.redoStack);
@@ -84,19 +86,8 @@ export function TopBar({ onOpenSettings }: TopBarProps) {
         <div className="topbar-row">
           {/* Left: Brand & Project Actions */}
           <div className="topbar-group">
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, paddingRight: 4 }}>
-              <SynplerLogoMark size={26} />
-              <strong
-                style={{
-                  fontFamily: 'var(--font-display)',
-                  fontSize: 14,
-                  fontWeight: 600,
-                  letterSpacing: 0.2,
-                  color: 'var(--text-primary)',
-                }}
-              >
-                Synpler
-              </strong>
+            <div style={{ display: 'inline-flex', alignItems: 'center', paddingRight: 6 }}>
+              <SynplerWordmark />
             </div>
 
             {editingName ? (
@@ -521,14 +512,17 @@ export function TopBar({ onOpenSettings }: TopBarProps) {
               type="button"
               className={ui.metronomeEnabled ? 'btn-pill btn-compact btn-cyan' : 'btn-pill btn-compact'}
               onClick={() => setUi({ metronomeEnabled: !ui.metronomeEnabled })}
+              title="Toggle metronome click during playback"
             >
-              Click
+              Metronome
             </button>
 
             <button
               type="button"
-              className={ui.loopEnabled ? 'btn-pill btn-compact btn-cyan' : 'btn-pill btn-compact'}
-              onClick={() => setUi({ loopEnabled: !ui.loopEnabled })}
+              className={loopEnabled ? 'btn-pill btn-compact btn-cyan' : 'btn-pill btn-compact'}
+              data-testid="topbar-loop-btn"
+              onClick={() => setDawLoopRegionAction({ enabled: !loopEnabled })}
+              title="Toggle arrangement loop region playback"
             >
               <LoopIcon size={12} />
               <span>Loop</span>

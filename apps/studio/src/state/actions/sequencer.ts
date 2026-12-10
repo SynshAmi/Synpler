@@ -6,9 +6,11 @@ import {
   createDefaultTrack,
   type Asset,
   type Clip,
+  type DrumKitId,
   type RowSource,
   type SeqRow,
 } from '../schema.js';
+import { buildKitRows } from '../../features/sequencer/sequencer-kits.js';
 import { useStudioStore } from '../store.js';
 
 export function createSequenceAction(name?: string): string {
@@ -280,4 +282,38 @@ export function updateSequenceRenderInDawAction(
     }
   });
   return updated;
+}
+
+export function applyDrumKitAction(sequenceId: string, kitId: DrumKitId): void {
+  useStudioStore.getState().mutateProject(`Load ${kitId} drum kit`, (draft) => {
+    const seq = draft.sequencer.sequences[sequenceId];
+    if (!seq) return;
+    const stepCount = Math.max(16, (seq.lengthBars ?? 1) * 16);
+    seq.kitId = kitId;
+    seq.rows = buildKitRows(kitId, stepCount, seq.rows, () => nanoid());
+  });
+}
+
+export function extendSequenceBarsAction(sequenceId: string, addBars = 1): void {
+  useStudioStore.getState().mutateProject('Extend sequence bars', (draft) => {
+    const seq = draft.sequencer.sequences[sequenceId];
+    if (!seq) return;
+    const curBars = seq.lengthBars ?? 1;
+    const nextBars = Math.min(16, curBars + Math.max(1, addBars));
+    if (nextBars === curBars) return;
+    seq.lengthBars = nextBars;
+    const targetSteps = nextBars * 16;
+    for (const row of seq.rows) {
+      while (row.steps.length < targetSteps) {
+        row.steps.push(0);
+      }
+    }
+    if (draft.daw.patternClips) {
+      for (const pc of Object.values(draft.daw.patternClips)) {
+        if (pc.kind === 'sequence' && pc.refId === sequenceId && !pc.loop) {
+          pc.durationBeats = nextBars * 4;
+        }
+      }
+    }
+  });
 }

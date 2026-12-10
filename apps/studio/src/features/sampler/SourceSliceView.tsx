@@ -65,6 +65,11 @@ export function SourceSliceView({
 
   const [wsReady, setWsReady] = useState(false);
   const [zoomPxPerSec, setZoomPxPerSec] = useState(0);
+  const [playheadSec, setPlayheadSec] = useState(0);
+  const [sampleTrim, setSampleTrim] = useState<{ startSec: number; endSec: number }>({
+    startSec: 0,
+    endSec: sourceAsset?.durationSec ?? 0,
+  });
   const [draftRange, setDraftRange] = useState<{ startSec: number; endSec: number } | null>(null);
   const [chopMode, setChopMode] = useState<'equal' | 'grid' | 'transients'>('equal');
   const [chopWriteMode, setChopWriteMode] = useState<'replace' | 'add'>('replace');
@@ -79,10 +84,23 @@ export function SourceSliceView({
   );
   const [playingPreviewKey, setPlayingPreviewKey] = useState<string | null>(null);
   const previewSourceRef = useRef<{ source: AudioBufferSourceNode; gain: GainNode } | null>(null);
+  const previewMetaRef = useRef<{
+    startSec: number;
+    endSec: number;
+    startCtxTime: number;
+    ctx: AudioContext;
+  } | null>(null);
+  const rafCursorRef = useRef<number | null>(null);
+  const lastScrubAudioMsRef = useRef(0);
   const previewReqIdRef = useRef(0);
 
   const stopAudioPreview = () => {
     previewReqIdRef.current++;
+    if (rafCursorRef.current !== null) {
+      cancelAnimationFrame(rafCursorRef.current);
+      rafCursorRef.current = null;
+    }
+    previewMetaRef.current = null;
     const active = previewSourceRef.current;
     previewSourceRef.current = null;
     if (active) {
@@ -125,28 +143,73 @@ export function SourceSliceView({
     src.connect(gain);
     gain.connect(moduleBus);
     previewSourceRef.current = { source: src, gain };
+    previewMetaRef.current = {
+      startSec: safeStart,
+      endSec: safeEnd,
+      startCtxTime: ctx.currentTime,
+      ctx,
+    };
+    setPlayheadSec(safeStart);
+    wsRef.current?.setTime(safeStart);
     setPlayingPreviewKey(key);
+
+    const tickCursor = () => {
+      const meta = previewMetaRef.current;
+      if (!meta) return;
+      const pos = Math.min(meta.endSec, meta.startSec + Math.max(0, meta.ctx.currentTime - meta.startCtxTime));
+      setPlayheadSec(pos);
+      wsRef.current?.setTime(pos);
+      if (pos < meta.endSec) {
+        rafCursorRef.current = requestAnimationFrame(tickCursor);
+      }
+    };
+    rafCursorRef.current = requestAnimationFrame(tickCursor);
+
     src.onended = () => {
       if (previewSourceRef.current?.source === src) {
         previewSourceRef.current = null;
+        previewMetaRef.current = null;
+        if (rafCursorRef.current !== null) {
+          cancelAnimationFrame(rafCursorRef.current);
+          rafCursorRef.current = null;
+        }
         setPlayingPreviewKey((curr) => (curr === key ? null : curr));
       }
     };
     src.start(ctx.currentTime, safeStart, safeEnd - safeStart);
   };
 
+  const scrubToPosition = (posSec: number, auditionGrain = true) => {
+    if (!sourceAsset) return;
+    const clamped = Math.max(0, Math.min(sourceAsset.durationSec, posSec));
+    setPlayheadSec(clamped);
+    wsRef.current?.setTime(clamped);
+    if (!auditionGrain) return;
+    const nowMs = performance.now();
+    if (nowMs - lastScrubAudioMsRef.current < 75) return;
+    lastScrubAudioMsRef.current = nowMs;
+    const grainEnd = Math.min(sourceAsset.durationSec, clamped + 0.14);
+    if (grainEnd > clamped + 0.015) {
+      void toggleAudioPreview('scrub', clamped, grainEnd);
+    }
+  };
+
   const sourceAssetId = sourceAsset?.id;
+  const sourceDurationSec = sourceAsset?.durationSec ?? 0;
   useEffect(() => {
     const pending = pendingDropRangeRef.current;
     if (pending && sourceAssetId && pending.assetId === sourceAssetId) {
       pendingDropRangeRef.current = null;
       setDraftRange({ startSec: pending.startSec, endSec: pending.endSec });
+      setSampleTrim({ startSec: pending.startSec, endSec: pending.endSec });
     } else {
       setDraftRange(null);
+      setSampleTrim({ startSec: 0, endSec: sourceDurationSec });
     }
+    setPlayheadSec(0);
     stopAudioPreview();
     return () => stopAudioPreview();
-  }, [sourceAssetId]);
+  }, [sourceAssetId, sourceDurationSec]);
 
   const clearDraftSelection = () => {
     setDraftRange(null);
@@ -223,6 +286,13 @@ export function SourceSliceView({
       if (reg.id.startsWith('slice:')) {
         onSelectSlice(reg.id.slice('slice:'.length));
       }
+    });
+
+    ws.on('click', (relativeX: number) => {
+      const seekSec = Math.max(0, Math.min(sourceAsset.durationSec, relativeX * sourceAsset.durationSec));
+      setPlayheadSec(seekSec);
+      ws.setTime(seekSec);
+      void toggleAudioPreview('cursor', seekSec, sampleTrim.endSec > seekSec + 0.02 ? sampleTrim.endSec : sourceAsset.durationSec);
     });
 
     void (async () => {
@@ -485,6 +555,156 @@ export function SourceSliceView({
             }}
           />
 
+          {/* Moving Playback Cursor & Scrub Bar */}
+          <div
+            data-testid="sampler-scrub-bar"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              padding: '6px 10px',
+              background: 'var(--bg-2)',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: 'var(--radius-sm)',
+              fontSize: 12,
+            }}
+          >
+            <button
+              type="button"
+              data-testid="sampler-play-from-cursor-btn"
+              onClick={() =>
+                void toggleAudioPreview(
+                  'cursor',
+                  playheadSec,
+                  sampleTrim.endSec > playheadSec + 0.02 ? sampleTrim.endSec : sourceAsset.durationSec,
+                )
+              }
+              style={{ fontSize: 11, padding: '3px 9px', borderColor: 'var(--accent-sampler)' }}
+            >
+              {playingPreviewKey === 'cursor' ? '■ Stop' : '▶ Play from Cursor'}
+            </button>
+            <span style={{ color: 'var(--text-secondary)', fontSize: 11 }}>Scrub</span>
+            <input
+              type="range"
+              aria-label="Scrub sample playback position"
+              data-testid="sampler-scrub-slider"
+              min={0}
+              max={Math.max(0.05, sourceAsset.durationSec)}
+              step={0.01}
+              value={Math.min(playheadSec, sourceAsset.durationSec)}
+              onChange={(e) => scrubToPosition(Number(e.target.value), true)}
+              style={{ flex: 1 }}
+            />
+            <span className="mono" data-testid="sampler-playhead-readout" style={{ fontSize: 11, color: 'var(--text-primary)', minWidth: 92, textAlign: 'right' }}>
+              {playheadSec.toFixed(2)}s / {sourceAsset.durationSec.toFixed(2)}s
+            </span>
+          </div>
+
+          {/* Source Sample Editor (non-destructive Trim & Crop) */}
+          <div
+            data-testid="sampler-sample-editor-bar"
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              gap: 8,
+              padding: '8px 10px',
+              background: 'var(--bg-2)',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: 'var(--radius-sm)',
+              fontSize: 12,
+            }}
+          >
+            <strong style={{ fontSize: 11.5, color: 'var(--accent-lab)' }}>Source Sample Editor</strong>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+              <span style={{ color: 'var(--text-secondary)' }}>Start (s)</span>
+              <input
+                type="number"
+                data-testid="sampler-trim-start-input"
+                min={0}
+                max={Math.max(0, sampleTrim.endSec - 0.02)}
+                step={0.01}
+                value={Number(sampleTrim.startSec.toFixed(3))}
+                onChange={(e) => {
+                  const v = Math.max(0, Math.min(sampleTrim.endSec - 0.02, Number(e.target.value) || 0));
+                  setSampleTrim((prev) => ({ ...prev, startSec: v }));
+                }}
+                style={{ width: 70, fontSize: 11 }}
+              />
+            </label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+              <span style={{ color: 'var(--text-secondary)' }}>End (s)</span>
+              <input
+                type="number"
+                data-testid="sampler-trim-end-input"
+                min={Math.min(sourceAsset.durationSec, sampleTrim.startSec + 0.02)}
+                max={sourceAsset.durationSec}
+                step={0.01}
+                value={Number(sampleTrim.endSec.toFixed(3))}
+                onChange={(e) => {
+                  const v = Math.max(
+                    sampleTrim.startSec + 0.02,
+                    Math.min(sourceAsset.durationSec, Number(e.target.value) || sourceAsset.durationSec),
+                  );
+                  setSampleTrim((prev) => ({ ...prev, endSec: v }));
+                }}
+                style={{ width: 70, fontSize: 11 }}
+              />
+            </label>
+            {draftRange && (
+              <button
+                type="button"
+                data-testid="sampler-use-selection-trim-btn"
+                onClick={() => setSampleTrim({ startSec: draftRange.startSec, endSec: draftRange.endSec })}
+                style={{ fontSize: 11, padding: '3px 8px' }}
+              >
+                Use Waveform Selection
+              </button>
+            )}
+            <button
+              type="button"
+              data-testid="sampler-preview-trim-btn"
+              onClick={() => void toggleAudioPreview('sample-trim', sampleTrim.startSec, sampleTrim.endSec)}
+              style={{ fontSize: 11, padding: '3px 8px' }}
+            >
+              {playingPreviewKey === 'sample-trim' ? '■ Stop Trim' : '▶ Preview Trim'}
+            </button>
+            <button
+              type="button"
+              disabled={
+                croppingBusy ||
+                sampleTrim.endSec - sampleTrim.startSec < 0.02 ||
+                (sampleTrim.startSec < 0.002 && sampleTrim.endSec > sourceAsset.durationSec - 0.002)
+              }
+              data-testid="sampler-apply-trim-btn"
+              onClick={() => {
+                setCroppingBusy(true);
+                void cropRegionToNewAsset(sourceAsset.id, sampleTrim.startSec, sampleTrim.endSec)
+                  .then((newId) => {
+                    if (newId) {
+                      setDraftRange(null);
+                      setSamplerSourceAction(newId);
+                      setSamplerNotice('Created new trimmed sample (original preserved in Library)');
+                    }
+                  })
+                  .finally(() => setCroppingBusy(false));
+              }}
+              style={{ fontSize: 11, padding: '3px 8px', borderColor: 'var(--accent-lab)' }}
+            >
+              {croppingBusy ? 'Trimming…' : 'Apply Trim (New Sample)'}
+            </button>
+            {(sampleTrim.startSec > 0.002 || sampleTrim.endSec < sourceAsset.durationSec - 0.002) && (
+              <button
+                type="button"
+                data-testid="sampler-reset-trim-btn"
+                onClick={() => setSampleTrim({ startSec: 0, endSec: sourceAsset.durationSec })}
+                style={{ fontSize: 11, padding: '3px 7px' }}
+              >
+                Reset
+              </button>
+            )}
+          </div>
+
           <div
             style={{
               display: 'flex',
@@ -497,14 +717,14 @@ export function SourceSliceView({
             }}
           >
             <span>
-              Tip: Drag across the waveform to select a range to crop or slice manually, or drag any slice edges to fine-tune boundaries.
+              <strong>Chops &amp; Slicing:</strong> Click waveform to seek, drag to select a range, or drag slice edges to fine-tune chop boundaries.
             </span>
             <span style={{ color: 'var(--text-muted)' }}>
               Drop any Arrangement clip (⋮⋮) or Library item here
             </span>
           </div>
 
-          {/* Sample Editing + Manual + Auto Chop toolbar */}
+          {/* Chopping & Slicing toolbar */}
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, fontSize: 12 }}>
             <select
               aria-label="Chop mode"

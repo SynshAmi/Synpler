@@ -4,6 +4,7 @@ import { beatsToSec } from '../dsp/time.js';
 import type { BufferLookup } from './buffer-cache.js';
 import { STUDIO_SAMPLE_RATE } from './context.js';
 import { buildDawGraph, scheduleDaw } from './graph.js';
+import { loadPianoSampleBuffers } from './midi-instruments.js';
 
 export interface RenderDawOptions {
   tailSec?: number;
@@ -22,6 +23,10 @@ export async function renderDaw(
   const mainSec = Math.max(0.01, beatsToSec(range.untilBeat - range.fromBeat, project.bpm));
   const totalSec = OFFLINE_PREROLL_SEC + mainSec + Math.max(0, tailSec);
 
+  const pianoBuffers = await loadPianoSampleBuffers(
+    new OfflineAudioContext(1, 1, STUDIO_SAMPLE_RATE),
+  ).catch(() => undefined);
+
   const toneBuf = await Tone.Offline(
     (context) => {
       const raw = context.rawContext;
@@ -29,7 +34,15 @@ export async function renderDaw(
         withLiveBuses: false,
         includeTrackIds: opts.includeTrackIds,
       });
-      scheduleDaw(graph, project, buffers, range.fromBeat, range.untilBeat, OFFLINE_PREROLL_SEC);
+      scheduleDaw(
+        graph,
+        project,
+        buffers,
+        range.fromBeat,
+        range.untilBeat,
+        OFFLINE_PREROLL_SEC,
+        pianoBuffers,
+      );
     },
     totalSec,
     2,

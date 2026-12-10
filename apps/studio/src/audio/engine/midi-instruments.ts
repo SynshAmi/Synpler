@@ -1,4 +1,5 @@
 import { dbToGain } from '../dsp/time.js';
+import type { InstrumentId } from '../../state/schema.js';
 import { ensureAudioContextRunning } from './context.js';
 
 export const MAX_MIDI_VOICES = 32;
@@ -100,7 +101,7 @@ function registerAndStealVoice(
 export function scheduleMidiNote(params: {
   ctx: BaseAudioContext;
   destination: AudioNode;
-  instrument: 'piano' | 'synth';
+  instrument: InstrumentId;
   pitch: number;
   velocity: number;
   gainDb: number;
@@ -165,33 +166,232 @@ export function scheduleMidiNote(params: {
     }
   }
 
-  // Polyphonic subtractive Synth (sawtooth + triangle + lowpass filter + ADSR)
+  interface SynthPreset {
+    w1: OscillatorType;
+    w2: OscillatorType;
+    detune: number;
+    ratio2: number;
+    mix1: number;
+    mix2: number;
+    lpfBase: number;
+    lpfPeak: number;
+    q: number;
+    atk: number;
+    dec: number;
+    sustain: number;
+    rel: number;
+    levelScale: number;
+  }
+
   const freq = 440 * Math.pow(2, (pitch - 69) / 12);
+  const presets: Record<Exclude<InstrumentId, 'sampler'>, SynthPreset> = {
+    piano: {
+      w1: 'triangle',
+      w2: 'sine',
+      detune: 3,
+      ratio2: 2,
+      mix1: 0.72,
+      mix2: 0.25,
+      lpfBase: freq * 4,
+      lpfPeak: Math.min(14000, freq * 6 + clampedVel * 2200),
+      q: 0.6,
+      atk: 0.004,
+      dec: 0.28,
+      sustain: 0.35,
+      rel: 0.22,
+      levelScale: 0.52,
+    },
+    epiano: {
+      w1: 'sine',
+      w2: 'triangle',
+      detune: 2,
+      ratio2: 4,
+      mix1: 0.8,
+      mix2: 0.22,
+      lpfBase: Math.max(500, freq * 3.5),
+      lpfPeak: Math.min(9000, freq * 7 + clampedVel * 2000),
+      q: 0.7,
+      atk: 0.005,
+      dec: 0.22,
+      sustain: 0.48,
+      rel: 0.26,
+      levelScale: 0.56,
+    },
+    organ: {
+      w1: 'sine',
+      w2: 'triangle',
+      detune: 4,
+      ratio2: 2,
+      mix1: 0.65,
+      mix2: 0.35,
+      lpfBase: 4800,
+      lpfPeak: 5400,
+      q: 0.5,
+      atk: 0.008,
+      dec: 0.04,
+      sustain: 0.92,
+      rel: 0.06,
+      levelScale: 0.46,
+    },
+    synth: {
+      w1: 'sawtooth',
+      w2: 'triangle',
+      detune: 6,
+      ratio2: 1,
+      mix1: 0.42,
+      mix2: 0.58,
+      lpfBase: Math.max(300, freq * 2.5),
+      lpfPeak: Math.min(18000, Math.max(300, freq * 3 + clampedVel * 2800)),
+      q: 0.8,
+      atk: 0.01,
+      dec: 0.12,
+      sustain: 0.65,
+      rel: 0.14,
+      levelScale: 0.45,
+    },
+    bass: {
+      w1: 'sawtooth',
+      w2: 'sine',
+      detune: 4,
+      ratio2: 0.5,
+      mix1: 0.48,
+      mix2: 0.72,
+      lpfBase: Math.max(180, freq * 1.6),
+      lpfPeak: Math.min(3400, freq * 4.5 + clampedVel * 1200),
+      q: 1.4,
+      atk: 0.004,
+      dec: 0.14,
+      sustain: 0.55,
+      rel: 0.09,
+      levelScale: 0.55,
+    },
+    lead: {
+      w1: 'sawtooth',
+      w2: 'square',
+      detune: 9,
+      ratio2: 1,
+      mix1: 0.55,
+      mix2: 0.38,
+      lpfBase: Math.max(600, freq * 3),
+      lpfPeak: Math.min(16000, freq * 6 + clampedVel * 3200),
+      q: 1.6,
+      atk: 0.012,
+      dec: 0.1,
+      sustain: 0.78,
+      rel: 0.16,
+      levelScale: 0.4,
+    },
+    pad: {
+      w1: 'sawtooth',
+      w2: 'triangle',
+      detune: 11,
+      ratio2: 1,
+      mix1: 0.46,
+      mix2: 0.54,
+      lpfBase: 1100,
+      lpfPeak: 2200 + clampedVel * 900,
+      q: 0.7,
+      atk: Math.min(0.24, Math.max(0.05, dur * 0.45)),
+      dec: 0.2,
+      sustain: 0.78,
+      rel: 0.45,
+      levelScale: 0.38,
+    },
+    ambient: {
+      w1: 'sine',
+      w2: 'triangle',
+      detune: 8,
+      ratio2: 1.5,
+      mix1: 0.62,
+      mix2: 0.38,
+      lpfBase: 900,
+      lpfPeak: 2600 + clampedVel * 1000,
+      q: 0.6,
+      atk: Math.min(0.35, Math.max(0.08, dur * 0.5)),
+      dec: 0.25,
+      sustain: 0.72,
+      rel: 0.6,
+      levelScale: 0.4,
+    },
+    pluck: {
+      w1: 'triangle',
+      w2: 'sawtooth',
+      detune: 5,
+      ratio2: 1,
+      mix1: 0.55,
+      mix2: 0.45,
+      lpfBase: Math.max(300, freq * 1.4),
+      lpfPeak: Math.min(12000, freq * 8 + clampedVel * 2500),
+      q: 1.1,
+      atk: 0.002,
+      dec: Math.min(0.22, dur * 0.8),
+      sustain: 0.12,
+      rel: 0.14,
+      levelScale: 0.5,
+    },
+    marimba: {
+      w1: 'sine',
+      w2: 'sine',
+      detune: 0,
+      ratio2: 4,
+      mix1: 0.84,
+      mix2: 0.22,
+      lpfBase: Math.max(500, freq * 2.5),
+      lpfPeak: Math.min(8000, freq * 6),
+      q: 0.5,
+      atk: 0.002,
+      dec: Math.min(0.24, dur * 0.85),
+      sustain: 0.08,
+      rel: 0.12,
+      levelScale: 0.58,
+    },
+    strings: {
+      w1: 'sawtooth',
+      w2: 'sawtooth',
+      detune: 12,
+      ratio2: 1,
+      mix1: 0.5,
+      mix2: 0.5,
+      lpfBase: 1600,
+      lpfPeak: 3000 + clampedVel * 1200,
+      q: 0.65,
+      atk: Math.min(0.16, Math.max(0.03, dur * 0.35)),
+      dec: 0.15,
+      sustain: 0.82,
+      rel: 0.34,
+      levelScale: 0.36,
+    },
+  };
+
+  if (instrument === 'sampler') return;
+  const p = presets[instrument] ?? presets.synth;
+
   const osc1 = ctx.createOscillator();
   const osc2 = ctx.createOscillator();
-  osc1.type = 'sawtooth';
-  osc2.type = 'triangle';
+  osc1.type = p.w1;
+  osc2.type = p.w2;
   osc1.frequency.setValueAtTime(freq, when);
-  osc2.frequency.setValueAtTime(freq, when);
-  osc1.detune.setValueAtTime(6, when);
-  osc2.detune.setValueAtTime(-6, when);
+  osc2.frequency.setValueAtTime(freq * p.ratio2, when);
+  osc1.detune.setValueAtTime(p.detune, when);
+  osc2.detune.setValueAtTime(-p.detune, when);
 
   const mix1 = ctx.createGain();
   const mix2 = ctx.createGain();
-  mix1.gain.setValueAtTime(0.42, when);
-  mix2.gain.setValueAtTime(0.58, when);
+  mix1.gain.setValueAtTime(p.mix1, when);
+  mix2.gain.setValueAtTime(p.mix2, when);
 
   const lpf = ctx.createBiquadFilter();
   lpf.type = 'lowpass';
-  lpf.frequency.setValueAtTime(Math.min(18000, Math.max(300, freq * 3 + clampedVel * 2800)), when);
-  lpf.Q.setValueAtTime(0.8, when);
+  lpf.frequency.setValueAtTime(p.lpfPeak, when);
+  lpf.frequency.exponentialRampToValueAtTime(Math.max(80, p.lpfBase), when + Math.max(0.04, p.dec));
+  lpf.Q.setValueAtTime(p.q, when);
 
   const amp = ctx.createGain();
-  const atk = Math.min(0.01, dur * 0.25);
-  const dec = Math.min(0.12, dur * 0.5);
-  const peakGain = level * 0.45;
-  const sustainGain = peakGain * 0.65;
-  const rel = 0.14;
+  const atk = Math.min(p.atk, dur * 0.45);
+  const dec = Math.min(p.dec, Math.max(0.02, dur - atk));
+  const peakGain = level * p.levelScale;
+  const sustainGain = peakGain * p.sustain;
+  const rel = p.rel;
 
   amp.gain.setValueAtTime(0, when);
   amp.gain.linearRampToValueAtTime(peakGain, when + atk);
@@ -233,11 +433,12 @@ export function scheduleMidiNote(params: {
 const auditionVoices: MidiLiveVoice[] = [];
 
 export async function auditionMidiKey(
-  instrument: 'piano' | 'synth',
+  instrument: InstrumentId,
   pitch: number,
   gainDb: number,
   destination: AudioNode,
 ): Promise<void> {
+  if (instrument === 'sampler') return;
   const ctx = await ensureAudioContextRunning();
   const pianoBuffers =
     instrument === 'piano' ? await loadPianoSampleBuffers(ctx) : undefined;

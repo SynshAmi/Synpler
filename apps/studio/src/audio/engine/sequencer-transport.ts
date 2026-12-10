@@ -109,11 +109,16 @@ class SequencerTransport {
       }
 
       // Schedule every 1/16 step up to horizonBeat
+      const seqSteps = Math.max(SEQ_STEP_COUNT, (curSeq.lengthBars ?? 1) * SEQ_STEP_COUNT);
+      const seqBeats = (seqSteps / SEQ_STEP_COUNT) * SEQ_LENGTH_BEATS;
       let nextStepTotal = this.scheduledUntilStepTotal + 1;
       while (true) {
-        const barIdx = Math.floor(nextStepTotal / SEQ_STEP_COUNT);
-        const stepIdx = nextStepTotal % SEQ_STEP_COUNT;
-        const beatPos = barIdx * SEQ_LENGTH_BEATS + stepStartBeat(stepIdx, curSeq.swing);
+        const cycleIdx = Math.floor(nextStepTotal / seqSteps);
+        const stepIdx = nextStepTotal % seqSteps;
+        const barInCycle = Math.floor(stepIdx / SEQ_STEP_COUNT);
+        const stepInBar = stepIdx % SEQ_STEP_COUNT;
+        const beatPos =
+          cycleIdx * seqBeats + barInCycle * SEQ_LENGTH_BEATS + stepStartBeat(stepInBar, curSeq.swing);
         if (beatPos > horizonBeat) break;
 
         const when = this.anchorCtxTime + beatsToSec(beatPos, curProj.bpm);

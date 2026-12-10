@@ -1,4 +1,5 @@
-import { beatsToSec, secToBeats } from '../dsp/time.js';
+import { midiPitchToPadId } from '../dsp/midi-editor.js';
+import { beatsToSec, dbToGain, secToBeats } from '../dsp/time.js';
 import { useStudioStore } from '../../state/store.js';
 import { loadSettings } from '../../storage/settings.js';
 import { ensureAudioContextRunning, getAudioContext } from './context.js';
@@ -8,6 +9,7 @@ import {
   scheduleMidiNote,
   type MidiLiveVoice,
 } from './midi-instruments.js';
+import { triggerLivePad } from './sampler-engine.js';
 
 const LOOKAHEAD_SEC = 1.0;
 const REFRESH_MS = 120;
@@ -100,18 +102,37 @@ class MidiTransport {
           const when = this.anchorCtxTime + beatsToSec(absBeat, curProj.bpm);
           if (when < ctx.currentTime - 0.02) continue;
 
-          scheduleMidiNote({
-            ctx,
-            destination: this.moduleBus,
-            instrument: curClip.instrument,
-            pitch: n.pitch,
-            velocity: n.velocity,
-            gainDb: curClip.gainDb,
-            when: Math.max(ctx.currentTime + 0.002, when),
-            durationSec: beatsToSec(n.durationBeats, curProj.bpm),
-            pianoBuffers: this.pianoBuffers,
-            activeVoices: this.activeVoices,
-          });
+          if (curClip.instrument === 'sampler') {
+            const padId = midiPitchToPadId(n.pitch);
+            const pad = padId ? curProj.sampler.pads[padId] : undefined;
+            if (pad) {
+              void triggerLivePad({
+                projectId: curProj.id,
+                pad,
+                assets: curProj.assets,
+                slicesByAsset: curProj.sampler.slicesByAsset,
+                destination: this.moduleBus,
+                when: Math.max(ctx.currentTime + 0.002, when),
+                seedKey: `${loopIdx}:${n.id}`,
+                playbackMode: curProj.sampler.playbackMode ?? 'poly',
+                gainMultiplier: Math.max(0.05, Math.min(1, n.velocity)) * dbToGain(curClip.gainDb),
+                gateDurationSec: beatsToSec(n.durationBeats, curProj.bpm),
+              });
+            }
+          } else {
+            scheduleMidiNote({
+              ctx,
+              destination: this.moduleBus,
+              instrument: curClip.instrument,
+              pitch: n.pitch,
+              velocity: n.velocity,
+              gainDb: curClip.gainDb,
+              when: Math.max(ctx.currentTime + 0.002, when),
+              durationSec: beatsToSec(n.durationBeats, curProj.bpm),
+              pianoBuffers: this.pianoBuffers,
+              activeVoices: this.activeVoices,
+            });
+          }
         }
       }
 

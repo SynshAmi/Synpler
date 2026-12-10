@@ -471,3 +471,91 @@ export function exportPatternMidi(patternId: string): void {
   const midiBytes = encodeStandardMidiFile(notes, project.bpm);
   triggerDownload(midiBytes, 'audio/midi', `${pattern.name}.mid`);
 }
+
+export function sendSamplerPatternToPianoRoll(
+  patternId: string,
+  placement: 'bar1' | 'playhead' = 'bar1',
+): string | null {
+  const { project, ui } = useStudioStore.getState();
+  const pat = project.sampler.patterns[patternId];
+  if (!pat) return null;
+
+  const midiClipId = nanoid();
+  const patClipId = nanoid();
+  let samplerMidiTrackId = project.daw.trackOrder.find((tid) => {
+    const t = project.daw.tracks[tid];
+    return t?.kind === 'instrument' && t.instrument === 'sampler';
+  });
+
+  useStudioStore.getState().mutateProject('Send sampler pattern to Piano Roll', (draft) => {
+    const notes = pat.events.map((ev) => ({
+      id: nanoid(),
+      pitch: 36 + Math.max(0, PAD_IDS.indexOf(ev.padId)),
+      startBeat: Math.max(0, ev.startBeat),
+      durationBeats: Math.max(0.125, ev.durationBeats ?? 0.5),
+      velocity: 0.9,
+    }));
+
+    draft.midi.clips[midiClipId] = {
+      id: midiClipId,
+      name: `${pat.name} (Sampler)`,
+      lengthBars: pat.lengthBars,
+      instrument: 'sampler',
+      gainDb: 0,
+      notes,
+      experimental: false,
+    };
+    draft.midi.activeClipId = midiClipId;
+
+    if (!samplerMidiTrackId || !draft.daw.tracks[samplerMidiTrackId]) {
+      samplerMidiTrackId = nanoid();
+      draft.daw.tracks[samplerMidiTrackId] = {
+        id: samplerMidiTrackId,
+        name: 'Sampler MIDI',
+        color: '#ff5634',
+        kind: 'instrument',
+        instrument: 'sampler',
+        midiClipId,
+        gainDb: 0,
+        pan: 0,
+        mute: false,
+        solo: false,
+        fx: {
+          filter: { enabled: false, type: 'lowpass', freq: 1800, q: 1 },
+          eq: { enabled: false, lowDb: 0, midDb: 0, highDb: 0, lowFreq: 250, highFreq: 2500 },
+          delay: { enabled: false, time: '1/8', feedback: 0.35, mix: 0.25 },
+          reverb: { enabled: false, decaySec: 1.5, preDelaySec: 0.02, mix: 0.25 },
+        },
+        automation: [],
+      };
+      draft.daw.trackOrder.push(samplerMidiTrackId);
+    } else {
+      draft.daw.tracks[samplerMidiTrackId]!.instrument = 'sampler';
+      draft.daw.tracks[samplerMidiTrackId]!.midiClipId = midiClipId;
+    }
+
+    if (!draft.daw.patternClips) {
+      draft.daw.patternClips = {};
+    }
+    const startBeat =
+      placement === 'playhead' ? Math.max(0, Math.round(ui.transportBeat * 4) / 4) : 0;
+    draft.daw.patternClips[patClipId] = {
+      id: patClipId,
+      trackId: samplerMidiTrackId,
+      kind: 'midi',
+      refId: midiClipId,
+      startBeat,
+      durationBeats: pat.lengthBars * 4,
+      loop: false,
+      gainDb: 0,
+    };
+  });
+
+  useStudioStore.getState().setUi({
+    activeTab: 'midi',
+    selectedTrackId: samplerMidiTrackId,
+    bottomEditorOpen: true,
+    bottomEditorMode: 'editor',
+  });
+  return midiClipId;
+}

@@ -47,6 +47,84 @@ export function computeDawLoopSelection(params: {
   };
 }
 
+export function mapPlayedBeatsToTimelineBeat(params: {
+  startOriginBeat: number;
+  playedBeats: number;
+  loopActive: boolean;
+  loopStart: number;
+  loopEnd: number;
+}): number {
+  const { startOriginBeat, playedBeats, loopActive, loopStart, loopEnd } = params;
+  const safePlayed = Math.max(0, playedBeats);
+  if (!loopActive || loopEnd <= loopStart || startOriginBeat >= loopEnd) {
+    return startOriginBeat + safePlayed;
+  }
+  const preLoopSpan = loopEnd - startOriginBeat;
+  if (safePlayed < preLoopSpan) {
+    return startOriginBeat + safePlayed;
+  }
+  const loopLen = loopEnd - loopStart;
+  return loopStart + ((safePlayed - preLoopSpan) % loopLen);
+}
+
+export interface LoopPlaybackSegment {
+  fromBeat: number;
+  untilBeat: number;
+  playedStartOffset: number;
+}
+
+export function sliceLoopPlaybackSegments(params: {
+  startOriginBeat: number;
+  fromPlayedBeat: number;
+  untilPlayedBeat: number;
+  loopActive: boolean;
+  loopStart: number;
+  loopEnd: number;
+}): LoopPlaybackSegment[] {
+  const { startOriginBeat, fromPlayedBeat, untilPlayedBeat, loopActive, loopStart, loopEnd } = params;
+  if (untilPlayedBeat <= fromPlayedBeat) return [];
+
+  if (!loopActive || loopEnd <= loopStart || startOriginBeat >= loopEnd) {
+    return [
+      {
+        fromBeat: startOriginBeat + fromPlayedBeat,
+        untilBeat: startOriginBeat + untilPlayedBeat,
+        playedStartOffset: fromPlayedBeat,
+      },
+    ];
+  }
+
+  const out: LoopPlaybackSegment[] = [];
+  const loopLen = loopEnd - loopStart;
+  const preLoopSpan = loopEnd - startOriginBeat;
+  let cursor = fromPlayedBeat;
+
+  while (cursor < untilPlayedBeat - 1e-9) {
+    if (cursor < preLoopSpan - 1e-9) {
+      const segEndPlayed = Math.min(untilPlayedBeat, preLoopSpan);
+      out.push({
+        fromBeat: startOriginBeat + cursor,
+        untilBeat: startOriginBeat + segEndPlayed,
+        playedStartOffset: cursor,
+      });
+      cursor = segEndPlayed;
+    } else {
+      const loopOffset = (cursor - preLoopSpan) % loopLen;
+      const remainingInIter = loopLen - loopOffset;
+      const segEndPlayed = Math.min(untilPlayedBeat, cursor + remainingInIter);
+      const fromBeat = loopStart + loopOffset;
+      const untilBeat = fromBeat + (segEndPlayed - cursor);
+      out.push({
+        fromBeat,
+        untilBeat,
+        playedStartOffset: cursor,
+      });
+      cursor = segEndPlayed;
+    }
+  }
+  return out;
+}
+
 export function computeSnappedClipTrimLeft(params: {
   origStartBeat: number;
   origSourceStartSec: number;

@@ -20,7 +20,7 @@ import {
   updateMidiNotesAction,
 } from '../../state/actions/midi.js';
 import { setTrackInstrumentAction } from '../../state/actions/project.js';
-import type { Track } from '../../state/schema.js';
+import { BUILTIN_INSTRUMENTS, type InstrumentId, type Track } from '../../state/schema.js';
 import { useStudioStore } from '../../state/store.js';
 import {
   exportMidiClipFile,
@@ -324,7 +324,7 @@ export function MidiView({ scopedClipId, trackContext }: MidiViewProps = {}) {
               data-testid="midi-instrument-select"
               value={trackContext?.instrument ?? activeClip.instrument}
               onChange={(e) => {
-                const nextInst = e.target.value as 'piano' | 'synth';
+                const nextInst = e.target.value as InstrumentId;
                 if (trackContext) {
                   setTrackInstrumentAction(trackContext.id, nextInst);
                 } else {
@@ -332,8 +332,17 @@ export function MidiView({ scopedClipId, trackContext }: MidiViewProps = {}) {
                 }
               }}
             >
-              <option value="piano">Grand Piano</option>
-              <option value="synth">Poly Synth</option>
+              {(['Keys', 'Synths & Bass', 'Pads & Atmosphere', 'Plucks & Mallets', 'Strings', 'Sampler'] as const).map(
+                (cat) => (
+                  <optgroup key={cat} label={cat}>
+                    {BUILTIN_INSTRUMENTS.filter((inst) => inst.category === cat).map((inst) => (
+                      <option key={inst.id} value={inst.id}>
+                        {inst.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                ),
+              )}
             </select>
           </label>
 

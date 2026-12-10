@@ -264,6 +264,8 @@ export async function triggerLivePad(params: {
   seedKey?: string;
   expectedEpoch?: number;
   playbackMode?: 'poly' | 'mono';
+  gainMultiplier?: number;
+  gateDurationSec?: number;
 }): Promise<void> {
   const { projectId, pad, assets, slicesByAsset, destination, seedKey } = params;
   const playbackMode = params.playbackMode ?? 'poly';
@@ -338,7 +340,9 @@ export async function triggerLivePad(params: {
     regionEndSec: resolved.endSec,
     usesVariantBuffer: usesVariant,
     when: Math.max(when, ctx.currentTime),
+    gateDurationSec: params.gateDurationSec,
     registerLive: true,
+    gainMultiplier: params.gainMultiplier,
   });
 }
 

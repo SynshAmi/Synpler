@@ -1,11 +1,13 @@
 import type { Asset, Project } from '../../state/schema.js';
 import { useStudioStore } from '../../state/store.js';
 import { loadSettings } from '../../storage/settings.js';
+import { mapPlayedBeatsToTimelineBeat, sliceLoopPlaybackSegments } from '../dsp/daw-helpers.js';
 import { beatsToSec, dbToGain, secToBeats } from '../dsp/time.js';
 import { bufferCache, buildBufferLookupForProject } from './buffer-cache.js';
 import { ensureAudioContextRunning, getAudioContext, getToneContext } from './context.js';
 import {
   buildDawGraph,
+  collectDawAssetRefs,
   isTrackAudible,
   scheduleDaw,
   type DawGraph,
@@ -14,6 +16,7 @@ import {
 import { LabPlayer } from './lab-player.js';
 import { createMasterChain, type MasterChainNodes } from './master.js';
 import { triggerMetronomeClick } from './metronome.js';
+import { loadPianoSampleBuffers } from './midi-instruments.js';
 import { stopAllSamplerVoices } from './sampler-engine.js';
 import { samplerTransport } from './sampler-transport.js';
 import { sequencerTransport } from './sequencer-transport.js';
@@ -30,14 +33,15 @@ class TransportEngine {
   private dawGraph: DawGraph | null = null;
   private storeUnsub: (() => void) | null = null;
   private activeHandles: ScheduledSourceHandle[] = [];
+  private pianoBuffers: Map<number, AudioBuffer> | undefined;
   private schedulerTimer: ReturnType<typeof setInterval> | null = null;
   private rafId: number | null = null;
 
   private playOriginBeat = 0;
   private anchorCtxTime = 0;
   private anchorBeat = 0;
-  private scheduledUntilBeat = 0;
-  private lastMetronomeBeat = -1;
+  private scheduledPlayedBeats = 0;
+  private lastLoopState = { enabled: false, startBeat: 0, endBeat: 0 };
   private isPlaying = false;
 
   // Test-only master tap for playback/export parity tests (04-ENGINEERING.md §5.3)
@@ -203,17 +207,18 @@ class TransportEngine {
     const out = await this.ensureTapNode(ctx);
 
     // Pre-decode referenced buffers
-    const needed: Array<{ assetId: string; reverse: boolean }> = [];
-    const seen = new Set<string>();
-    for (const clip of Object.values(project.daw.clips)) {
-      const k = `${clip.assetId}:${clip.reverse}`;
-      if (!seen.has(k)) {
-        seen.add(k);
-        needed.push({ assetId: clip.assetId, reverse: clip.reverse });
-      }
-    }
+    const needed = collectDawAssetRefs(project);
     bufferCache.pinAssets(project.id, needed.map((n) => n.assetId));
     const lookup = await buildBufferLookupForProject(project.id, project.assets, needed);
+    const hasPianoPattern = Object.values(project.daw.patternClips ?? {}).some((pc) => {
+      if (pc.kind !== 'midi') return false;
+      const tr = project.daw.tracks[pc.trackId];
+      const mc = project.midi.clips[pc.refId];
+      return (tr?.instrument ?? mc?.instrument) === 'piano';
+    });
+    if (hasPianoPattern) {
+      this.pianoBuffers = await loadPianoSampleBuffers(ctx);
+    }
 
     this.cleanupDawGraph();
     this.dawGraph = buildDawGraph(ctx, getToneContext(), project, out, {
@@ -229,43 +234,66 @@ class TransportEngine {
     this.playOriginBeat = ui.transportBeat;
     this.anchorBeat = ui.transportBeat;
     this.anchorCtxTime = ctx.currentTime + 0.08;
-    this.scheduledUntilBeat = this.anchorBeat;
-    this.lastMetronomeBeat = Math.floor(this.anchorBeat) - 1;
+    this.scheduledPlayedBeats = 0;
+    this.lastLoopState = {
+      enabled: Boolean(project.daw.loopRegion.enabled),
+      startBeat: project.daw.loopRegion.startBeat,
+      endBeat: project.daw.loopRegion.endBeat,
+    };
     this.isPlaying = true;
     store.setUi({ transportPlaying: true });
 
     const pump = () => {
       if (!this.isPlaying || !this.dawGraph) return;
       const curProject = useStudioStore.getState().project;
-      const curUi = useStudioStore.getState().ui;
       const now = ctx.currentTime;
-      const elapsedBeats = secToBeats(Math.max(0, now - this.anchorCtxTime), curProject.bpm);
-      const currentBeat = this.anchorBeat + elapsedBeats;
+      const loopRegion = curProject.daw.loopRegion;
+      const loopChanged =
+        Boolean(loopRegion.enabled) !== this.lastLoopState.enabled ||
+        Math.abs(loopRegion.startBeat - this.lastLoopState.startBeat) > 1e-6 ||
+        Math.abs(loopRegion.endBeat - this.lastLoopState.endBeat) > 1e-6;
 
-      const loopActive = curUi.loopEnabled && curProject.daw.loopRegion.enabled;
-      const loopStart = curProject.daw.loopRegion.startBeat;
-      const loopEnd = curProject.daw.loopRegion.endBeat;
-
-      const lookaheadBeats = secToBeats(LOOKAHEAD_SEC, curProject.bpm);
-      let windowEnd = currentBeat + lookaheadBeats;
-
-      if (loopActive && loopEnd > loopStart && currentBeat >= loopStart) {
-        if (this.scheduledUntilBeat < loopEnd && windowEnd >= loopEnd) {
-          this.scheduleWindow(lookup, this.scheduledUntilBeat, loopEnd, this.anchorCtxTime);
-          // Wrap anchor for next loop pass
-          const loopDurSec = beatsToSec(loopEnd - loopStart, curProject.bpm);
-          this.anchorCtxTime += beatsToSec(loopEnd - this.anchorBeat, curProject.bpm);
-          this.anchorBeat = loopStart;
-          this.scheduledUntilBeat = loopStart;
-          this.lastMetronomeBeat = Math.floor(loopStart) - 1;
-          windowEnd = loopStart + secToBeats(Math.max(0, now + LOOKAHEAD_SEC - this.anchorCtxTime), curProject.bpm);
-          void loopDurSec;
+      if (loopChanged) {
+        const curPlayed = secToBeats(Math.max(0, now - this.anchorCtxTime), curProject.bpm);
+        const currentTimelineBeat = mapPlayedBeatsToTimelineBeat({
+          startOriginBeat: this.anchorBeat,
+          playedBeats: curPlayed,
+          loopActive: this.lastLoopState.enabled,
+          loopStart: this.lastLoopState.startBeat,
+          loopEnd: this.lastLoopState.endBeat,
+        });
+        for (const h of this.activeHandles) {
+          h.stop();
         }
+        this.activeHandles = [];
+        this.anchorBeat = currentTimelineBeat;
+        this.anchorCtxTime = now + 0.03;
+        this.scheduledPlayedBeats = 0;
+        this.lastLoopState = {
+          enabled: Boolean(loopRegion.enabled),
+          startBeat: loopRegion.startBeat,
+          endBeat: loopRegion.endBeat,
+        };
       }
 
-      if (windowEnd > this.scheduledUntilBeat) {
-        this.scheduleWindow(lookup, this.scheduledUntilBeat, windowEnd, this.anchorCtxTime);
-        this.scheduledUntilBeat = windowEnd;
+      const playedNow = secToBeats(Math.max(0, now - this.anchorCtxTime), curProject.bpm);
+      const lookaheadBeats = secToBeats(LOOKAHEAD_SEC, curProject.bpm);
+      const untilPlayed = playedNow + lookaheadBeats;
+
+      if (untilPlayed > this.scheduledPlayedBeats) {
+        const segments = sliceLoopPlaybackSegments({
+          startOriginBeat: this.anchorBeat,
+          fromPlayedBeat: this.scheduledPlayedBeats,
+          untilPlayedBeat: untilPlayed,
+          loopActive: Boolean(loopRegion.enabled),
+          loopStart: loopRegion.startBeat,
+          loopEnd: loopRegion.endBeat,
+        });
+        for (const seg of segments) {
+          const startAt = this.anchorCtxTime + beatsToSec(seg.playedStartOffset, curProject.bpm);
+          this.scheduleWindow(lookup, seg.fromBeat, seg.untilBeat, startAt);
+        }
+        this.scheduledPlayedBeats = untilPlayed;
       }
     };
 
@@ -276,10 +304,14 @@ class TransportEngine {
       if (!this.isPlaying) return;
       const curProject = useStudioStore.getState().project;
       const now = ctx.currentTime;
-      const beat = Math.max(
-        this.anchorBeat,
-        this.anchorBeat + secToBeats(Math.max(0, now - this.anchorCtxTime), curProject.bpm),
-      );
+      const playedBeats = secToBeats(Math.max(0, now - this.anchorCtxTime), curProject.bpm);
+      const beat = mapPlayedBeatsToTimelineBeat({
+        startOriginBeat: this.anchorBeat,
+        playedBeats,
+        loopActive: Boolean(curProject.daw.loopRegion.enabled),
+        loopStart: curProject.daw.loopRegion.startBeat,
+        loopEnd: curProject.daw.loopRegion.endBeat,
+      });
       useStudioStore.getState().setUi({ transportBeat: beat });
       this.rafId = requestAnimationFrame(tickUi);
     };
@@ -290,22 +322,27 @@ class TransportEngine {
     lookup: Awaited<ReturnType<typeof buildBufferLookupForProject>>,
     fromBeat: number,
     untilBeat: number,
-    anchorTime: number,
+    startAt: number,
   ): void {
     if (!this.dawGraph || untilBeat <= fromBeat) return;
     const project = useStudioStore.getState().project;
     const ui = useStudioStore.getState().ui;
-    const startAt = anchorTime + beatsToSec(fromBeat - this.anchorBeat, project.bpm);
-    const handles = scheduleDaw(this.dawGraph, project, lookup, fromBeat, untilBeat, startAt);
+    const handles = scheduleDaw(
+      this.dawGraph,
+      project,
+      lookup,
+      fromBeat,
+      untilBeat,
+      startAt,
+      this.pianoBuffers,
+    );
     this.activeHandles.push(...handles);
 
     if (ui.metronomeEnabled && this.dawGraph.master.metronomeBus) {
       const vol = loadSettings().metronomeVolume;
       const firstWholeBeat = Math.ceil(fromBeat - 1e-6);
-      for (let b = firstWholeBeat; b < untilBeat; b++) {
-        if (b <= this.lastMetronomeBeat) continue;
-        this.lastMetronomeBeat = b;
-        const when = anchorTime + beatsToSec(b - this.anchorBeat, project.bpm);
+      for (let b = firstWholeBeat; b < untilBeat - 1e-6; b++) {
+        const when = startAt + beatsToSec(b - fromBeat, project.bpm);
         triggerMetronomeClick(
           this.dawGraph.rawCtx,
           this.dawGraph.master.metronomeBus,
@@ -363,9 +400,16 @@ class TransportEngine {
     if (!this.isPlaying) return;
     const ctx = getAudioContext();
     const project = useStudioStore.getState().project;
+    const playedBeats = secToBeats(Math.max(0, ctx.currentTime - this.anchorCtxTime), project.bpm);
     const beat = Math.max(
       0,
-      this.anchorBeat + secToBeats(Math.max(0, ctx.currentTime - this.anchorCtxTime), project.bpm),
+      mapPlayedBeatsToTimelineBeat({
+        startOriginBeat: this.anchorBeat,
+        playedBeats,
+        loopActive: Boolean(project.daw.loopRegion.enabled),
+        loopStart: project.daw.loopRegion.startBeat,
+        loopEnd: project.daw.loopRegion.endBeat,
+      }),
     );
     this.stopTimersAndVoices();
     this.isPlaying = false;
