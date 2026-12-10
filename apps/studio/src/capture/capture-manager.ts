@@ -17,6 +17,7 @@ import {
 } from '../workers/capture-writer-client.js';
 import { computePeaksInWorker, encodeWavInWorker } from '../workers/codec-client.js';
 import { initCaptureBridge, sendToExtension } from './bridge.js';
+import { executeStudioHandoff } from './handoff.js';
 
 const SILENCE_DB_THRESHOLD = -60;
 const SILENCE_WARNING_AFTER_SEC = 3.0;
@@ -87,6 +88,9 @@ class CaptureManager {
       },
       onListenStop: () => {
         void this.stopListening();
+      },
+      onHandoffImport: (req) => {
+        void executeStudioHandoff(req);
       },
     });
   }

@@ -1,3 +1,5 @@
+import type { StudioHandoffRequest } from './staged-capture.js';
+
 export const PROTOCOL_NAMESPACE = 'synpler' as const;
 export const PROTOCOL_VERSION = 1 as const;
 
@@ -39,6 +41,7 @@ export interface ProtocolPayloads {
   };
   REQUEST_STREAM: { mode: CaptureMode };
   CAPTURE_ERROR: { code: CaptureErrorCode; message: string };
+  HANDOFF_IMPORT: StudioHandoffRequest;
 }
 
 export type MessageType = keyof ProtocolPayloads;
@@ -67,6 +70,7 @@ const VALID_TYPES = new Set<string>([
   'STATUS',
   'REQUEST_STREAM',
   'CAPTURE_ERROR',
+  'HANDOFF_IMPORT',
 ]);
 
 export function createEnvelope<T extends MessageType>(

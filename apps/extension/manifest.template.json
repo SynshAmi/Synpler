@@ -3,7 +3,7 @@
   "name": "Synpler",
   "version": "0.1.0",
   "description": "Capture browser tab audio into Synpler Studio",
-  "permissions": ["tabCapture", "activeTab", "storage"],
+  "permissions": ["tabCapture", "activeTab", "tabs", "storage", "offscreen"],
   "host_permissions": ["__STUDIO_HOST_PERMISSIONS__"],
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"

@@ -7,6 +7,7 @@ import { TopBar } from './app/TopBar.js';
 import { useGlobalShortcuts } from './app/useGlobalShortcuts.js';
 import { transportEngine } from './audio/engine/transport.js';
 import { captureManager, registerOnCaptureSaved } from './capture/capture-manager.js';
+import { processInitialHandoff } from './capture/handoff.js';
 import { runAssetAnalysis } from './features/analysis/run-analysis.js';
 import { DawView } from './features/daw/DawView.js';
 import { importAudioFiles } from './features/import/import-files.js';
@@ -35,10 +36,12 @@ export function App() {
       void runAssetAnalysis(assetId);
     });
     captureManager.init();
-    void bootstrapStudio().then(() => {
-      setReady(true);
-      void captureManager.checkRecoveriesOnStartup();
-    });
+    void bootstrapStudio()
+      .then(() => processInitialHandoff())
+      .then(() => {
+        setReady(true);
+        void captureManager.checkRecoveriesOnStartup();
+      });
     const refreshMlHealth = () => {
       void fetchMlHealth(2500).then((h) => {
         useStudioStore.getState().setUi({ mlOnline: Boolean(h) });

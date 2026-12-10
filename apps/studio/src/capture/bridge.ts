@@ -7,6 +7,7 @@ import {
   type Envelope,
   type MessageType,
   type ProtocolPayloads,
+  type StudioHandoffRequest,
 } from '@synpler/shared';
 
 export type CaptureBridgeHandlers = {
@@ -20,6 +21,7 @@ export type CaptureBridgeHandlers = {
   onListenSave: () => void;
   onListenStop: () => void;
   onExtPresent: () => void;
+  onHandoffImport?: (req: StudioHandoffRequest) => void;
 };
 
 interface ChromeRuntimePort {
@@ -72,6 +74,9 @@ function dispatchExtEnvelope(env: Envelope): void {
       break;
     case 'LISTEN_STOP':
       h.onListenStop();
+      break;
+    case 'HANDOFF_IMPORT':
+      h.onHandoffImport?.(env.payload as ProtocolPayloads['HANDOFF_IMPORT']);
       break;
     default:
       break;

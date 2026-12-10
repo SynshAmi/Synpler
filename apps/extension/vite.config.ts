@@ -38,7 +38,7 @@ function buildManifestPlugin(): Plugin {
       }
       fs.writeFileSync(path.join(outDir, 'manifest.json'), JSON.stringify(template, null, 2));
 
-      // Bundle built Studio directly inside the extension so Open Studio works without a dev server.
+      // Bundle built Studio & standalone Editor directly inside the extension so both launch without a dev server.
       const studioDistDir = path.resolve(__dirname, '../studio/dist');
       const studioIndex = path.join(studioDistDir, 'index.html');
       if (!fs.existsSync(studioIndex)) {
@@ -47,8 +47,27 @@ function buildManifestPlugin(): Plugin {
         );
       }
       fs.copyFileSync(studioIndex, path.join(outDir, 'studio.html'));
+      const studioEditor = path.join(studioDistDir, 'editor.html');
+      if (fs.existsSync(studioEditor)) {
+        fs.copyFileSync(studioEditor, path.join(outDir, 'editor.html'));
+      }
       for (const folder of ['assets', 'worklets', 'instruments', 'models']) {
         copyDirMerge(path.join(studioDistDir, folder), path.join(outDir, folder));
+      }
+
+      // Expose stable worker URL for extension offscreen analysis
+      const assetsDir = path.join(studioDistDir, 'assets');
+      if (fs.existsSync(assetsDir)) {
+        const analysisWorkerAsset = fs
+          .readdirSync(assetsDir)
+          .find((name) => /^analysis\.worker-.*\.js$/.test(name));
+        if (analysisWorkerAsset) {
+          fs.mkdirSync(path.join(outDir, 'workers'), { recursive: true });
+          fs.writeFileSync(
+            path.join(outDir, 'workers', 'analysis.worker.js'),
+            `import '../assets/${analysisWorkerAsset}';\n`,
+          );
+        }
       }
     },
   };
@@ -62,6 +81,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         popup: path.resolve(__dirname, 'popup.html'),
+        offscreen: path.resolve(__dirname, 'offscreen.html'),
         background: path.resolve(__dirname, 'src/background.ts'),
       },
       output: {

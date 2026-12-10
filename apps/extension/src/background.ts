@@ -1,40 +1,74 @@
 import {
   PROTOCOL_NAMESPACE,
+  STUDIO_HANDOFF_STORAGE_KEY,
   createEnvelope,
-  isProtocolEnvelope,
   type CaptureErrorCode,
-  type CaptureMode,
-  type CaptureSessionState,
-  type Envelope,
-  type ProtocolPayloads,
+  type RecordingPhase,
+  type StagedCaptureResult,
+  type StudioHandoffRequest,
 } from '@synpler/shared';
+import { getStagedCaptureMeta, savePendingStudioHandoff, setStagedCaptureMeta } from './lib/staged-opfs.js';
 
 export interface ExtensionUiState {
-  studioConnected: boolean;
-  studioTabId?: number;
+  phase: RecordingPhase;
+  countdownLeft?: number;
   targetTabId?: number;
   sourceTitle?: string;
   sourceUrl?: string;
-  captureState: CaptureSessionState;
   elapsedSec: number;
   levelDb: number;
+  liveWaveBars: number[];
   silentWarning: boolean;
+  result?: StagedCaptureResult;
   lastError?: { code: CaptureErrorCode; message: string };
-  lastSavedMessage?: string;
 }
 
 const DEFAULT_STATE: ExtensionUiState = {
-  studioConnected: false,
-  captureState: 'idle',
+  phase: 'idle',
   elapsedSec: 0,
   levelDb: -120,
+  liveWaveBars: [],
   silentWarning: false,
 };
 
 let state: ExtensionUiState = { ...DEFAULT_STATE };
+let offscreenPort: chrome.runtime.Port | null = null;
 const studioPorts = new Map<number, chrome.runtime.Port>();
 const popupPorts = new Set<chrome.runtime.Port>();
-const readyWaiters: Array<(tabId: number) => void> = [];
+
+async function hasOffscreenContext(): Promise<boolean> {
+  try {
+    const fn = (chrome.runtime as unknown as {
+      getContexts?: (filter: { contextTypes: string[] }) => Promise<Array<{ contextType: string }>>;
+    }).getContexts;
+    if (fn) {
+      const ctxs = await fn({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
+      return ctxs.length > 0;
+    }
+  } catch {
+    // Ignore
+  }
+  return offscreenPort !== null;
+}
+
+async function ensureOffscreenDocument(): Promise<void> {
+  if (await hasOffscreenContext()) return;
+  await chrome.offscreen.createDocument({
+    url: 'offscreen.html',
+    reasons: [chrome.offscreen.Reason.USER_MEDIA, chrome.offscreen.Reason.AUDIO_PLAYBACK],
+    justification: 'Capture browser tab audio continuously across popup and tab switches.',
+  });
+}
+
+async function closeOffscreenIfIdle(): Promise<void> {
+  try {
+    if (await hasOffscreenContext()) {
+      await chrome.offscreen.closeDocument();
+    }
+  } catch {
+    // Ignore
+  }
+}
 
 async function loadState(): Promise<ExtensionUiState> {
   try {
@@ -44,6 +78,28 @@ async function loadState(): Promise<ExtensionUiState> {
     }
   } catch {
     // Session storage unavailable outside SW context
+  }
+
+  // Reconcile active capture vs SW restarts using real offscreen existence
+  if (state.phase === 'countdown' || state.phase === 'recording') {
+    const exists = await hasOffscreenContext();
+    if (!exists) {
+      const staged = await getStagedCaptureMeta();
+      state = staged
+        ? { ...DEFAULT_STATE, phase: 'result', result: staged }
+        : { ...DEFAULT_STATE, phase: 'idle' };
+    } else if (offscreenPort) {
+      try {
+        offscreenPort.postMessage({ type: 'OFFSCREEN_PING' });
+      } catch {
+        // Ignore
+      }
+    }
+  } else {
+    const staged = await getStagedCaptureMeta();
+    if (staged && !state.result) {
+      state = { ...state, result: staged, phase: state.phase === 'idle' ? 'result' : state.phase };
+    }
   }
   return state;
 }
@@ -65,7 +121,7 @@ async function saveAndBroadcast(patch: Partial<ExtensionUiState>): Promise<void>
 }
 
 export function isUnsupportedPageUrl(url?: string): string | null {
-  if (!url) return 'No active tab URL.';
+  if (!url) return null;
   const lower = url.toLowerCase();
   if (
     lower.startsWith('chrome://') ||
@@ -75,87 +131,17 @@ export function isUnsupportedPageUrl(url?: string): string | null {
     lower.startsWith('https://chrome.google.com/webstore') ||
     lower.startsWith('https://chromewebstore.google.com/')
   ) {
-    return 'Capture is not supported on Chrome internal pages, extensions, or the Chrome Web Store.';
+    return 'Capture is unavailable on browser internal pages, extensions, or Chrome Web Store.';
   }
   if (lower.endsWith('.pdf') || lower.includes('.pdf?')) {
-    return 'Capture is not supported inside PDF viewer tabs.';
+    return 'Capture is unavailable inside PDF viewer tabs.';
   }
   return null;
 }
 
-function getPrimaryStudioUrl(): string {
-  return chrome.runtime.getURL('studio.html');
-}
-
-async function findStudioTab(): Promise<chrome.tabs.Tab | undefined> {
-  // Prefer any tab already holding a live Studio bridge connection (dev server or bundled extension page).
-  const candidateIds = [
-    ...(state.studioTabId !== undefined ? [state.studioTabId] : []),
-    ...studioPorts.keys(),
-  ];
-  for (const tabId of candidateIds) {
-    if (!studioPorts.has(tabId)) continue;
-    try {
-      const tab = await chrome.tabs.get(tabId);
-      if (tab?.id !== undefined) return tab;
-    } catch {
-      studioPorts.delete(tabId);
-    }
-  }
-
-  // Next reuse an already-open bundled extension Studio tab.
-  const bundledUrlPattern = `${chrome.runtime.getURL('studio.html')}*`;
-  const bundledTabs = await chrome.tabs.query({ url: [bundledUrlPattern] });
-  if (bundledTabs[0]) return bundledTabs[0];
-
-  return undefined;
-}
-
-function postToStudio(tabId: number, env: Envelope): boolean {
-  const port = studioPorts.get(tabId);
-  if (!port) return false;
-  try {
-    port.postMessage(env);
-    return true;
-  } catch {
-    studioPorts.delete(tabId);
-    return false;
-  }
-}
-
-async function ensureStudioReadyTab(): Promise<number> {
-  if (state.studioTabId !== undefined && studioPorts.has(state.studioTabId)) {
-    return state.studioTabId;
-  }
-
-  let studioTab = await findStudioTab();
-  if (!studioTab?.id) {
-    studioTab = await chrome.tabs.create({ url: getPrimaryStudioUrl(), active: false });
-  }
-  const tabId = studioTab.id!;
-  if (studioPorts.has(tabId)) {
-    await saveAndBroadcast({ studioTabId: tabId, studioConnected: true });
-    return tabId;
-  }
-
-  await new Promise<number>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      reject(new Error('NO_STUDIO'));
-    }, 10_000);
-    readyWaiters.push((connectedTabId) => {
-      if (connectedTabId === tabId || studioPorts.has(connectedTabId)) {
-        clearTimeout(timer);
-        resolve(connectedTabId);
-      }
-    });
-  });
-
-  return state.studioTabId ?? tabId;
-}
-
-async function requestTabStreamId(targetTabId: number, consumerTabId: number): Promise<string> {
+async function requestTabStreamId(targetTabId: number): Promise<string> {
   return new Promise<string>((resolve, reject) => {
-    chrome.tabCapture.getMediaStreamId({ targetTabId, consumerTabId }, (streamId) => {
+    chrome.tabCapture.getMediaStreamId({ targetTabId }, (streamId) => {
       const err = chrome.runtime.lastError;
       if (err || !streamId) {
         reject(new Error(err?.message || 'Failed to obtain tabCapture stream ID.'));
@@ -166,75 +152,76 @@ async function requestTabStreamId(targetTabId: number, consumerTabId: number): P
   });
 }
 
-async function startCaptureCommand(mode: CaptureMode, targetTab: chrome.tabs.Tab): Promise<void> {
-  const unsupportedReason = isUnsupportedPageUrl(targetTab.url);
-  if (unsupportedReason || targetTab.id === undefined) {
+async function startOffscreenRecording(params: {
+  tabId: number;
+  title?: string;
+  url?: string;
+  streamId?: string;
+  countdownSec?: number;
+}): Promise<void> {
+  let tabTitle = params.title ?? 'Browser Tab';
+  let tabUrl = params.url ?? '';
+  if (!tabUrl) {
+    try {
+      const tab = await chrome.tabs.get(params.tabId);
+      tabTitle = tab.title ?? tabTitle;
+      tabUrl = tab.url ?? '';
+    } catch {
+      // Ignore
+    }
+  }
+
+  const unsupported = isUnsupportedPageUrl(tabUrl);
+  if (unsupported) {
     await saveAndBroadcast({
-      lastError: {
-        code: 'UNSUPPORTED_PAGE',
-        message: unsupportedReason ?? 'Cannot capture this tab.',
-      },
+      lastError: { code: 'UNSUPPORTED_PAGE', message: unsupported },
     });
     return;
   }
 
-  if (
-    mode === 'record' &&
-    state.captureState === 'listening' &&
-    state.studioTabId !== undefined &&
-    studioPorts.has(state.studioTabId)
-  ) {
-    postToStudio(state.studioTabId, createEnvelope('ext', 'RECORD_START', {}));
-    return;
-  }
-
-  if (state.captureState !== 'idle') {
+  if (state.phase === 'countdown' || state.phase === 'recording') {
     await saveAndBroadcast({
-      lastError: {
-        code: 'ALREADY_CAPTURING',
-        message: 'A capture session is already running.',
-      },
-    });
-    return;
-  }
-
-  let studioTabId: number;
-  try {
-    studioTabId = await ensureStudioReadyTab();
-  } catch {
-    await saveAndBroadcast({
-      lastError: {
-        code: 'NO_STUDIO',
-        message: 'Synpler Studio did not respond within 10 s. Open Studio and try again.',
-      },
+      lastError: { code: 'ALREADY_CAPTURING', message: 'A recording is already in progress.' },
     });
     return;
   }
 
   try {
-    const streamId = await requestTabStreamId(targetTab.id, studioTabId);
+    const streamId = params.streamId ?? (await requestTabStreamId(params.tabId));
+    await ensureOffscreenDocument();
+    const captureId = `cap-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
     await saveAndBroadcast({
-      studioTabId,
-      targetTabId: targetTab.id,
-      sourceTitle: targetTab.title ?? 'Tab Audio',
-      sourceUrl: targetTab.url ?? '',
+      phase: 'countdown',
+      countdownLeft: params.countdownSec ?? 3,
+      targetTabId: params.tabId,
+      sourceTitle: tabTitle,
+      sourceUrl: tabUrl,
+      elapsedSec: 0,
+      levelDb: -120,
+      liveWaveBars: [],
+      silentWarning: false,
       lastError: undefined,
-      lastSavedMessage: undefined,
     });
-    postToStudio(
-      studioTabId,
-      createEnvelope('ext', 'CAPTURE_START', {
-        streamId,
-        mode,
-        source: {
-          tabId: targetTab.id,
-          title: targetTab.title ?? 'Tab Audio',
-          url: targetTab.url ?? '',
-        },
-      }),
-    );
+
+    const msg = {
+      target: 'offscreen',
+      type: 'OFFSCREEN_START',
+      captureId,
+      streamId,
+      tabId: params.tabId,
+      title: tabTitle,
+      url: tabUrl,
+      countdownSec: params.countdownSec ?? 3,
+    };
+    if (offscreenPort) {
+      offscreenPort.postMessage(msg);
+    } else {
+      await chrome.runtime.sendMessage(msg);
+    }
   } catch (err) {
     await saveAndBroadcast({
+      phase: state.result ? 'result' : 'idle',
       lastError: {
         code: 'STREAM_FAILED',
         message: err instanceof Error ? err.message : String(err),
@@ -243,113 +230,130 @@ async function startCaptureCommand(mode: CaptureMode, targetTab: chrome.tabs.Tab
   }
 }
 
-async function handleStudioMessage(tabId: number, env: Envelope): Promise<void> {
-  if (!isProtocolEnvelope(env) || env.ns !== PROTOCOL_NAMESPACE || env.from !== 'studio') return;
+async function openEditorPage(captureId: string): Promise<void> {
+  const editorUrl = chrome.runtime.getURL(`editor.html?captureId=${encodeURIComponent(captureId)}`);
+  const existing = await chrome.tabs.query({ url: [`${chrome.runtime.getURL('editor.html')}*`] });
+  const target = existing[0];
+  if (target?.id !== undefined) {
+    await chrome.tabs.update(target.id, { url: editorUrl, active: true });
+    if (target.windowId !== undefined) {
+      await chrome.windows.update(target.windowId, { focused: true });
+    }
+  } else {
+    await chrome.tabs.create({ url: editorUrl, active: true });
+  }
+}
 
-  switch (env.type) {
-    case 'READY': {
-      await saveAndBroadcast({ studioTabId: tabId, studioConnected: true });
-      const waiters = readyWaiters.splice(0);
-      for (const w of waiters) w(tabId);
-      break;
-    }
-    case 'CAPTURE_STARTED': {
-      const p = env.payload as ProtocolPayloads['CAPTURE_STARTED'];
-      const nextState: CaptureSessionState =
-        p.mode === 'record'
-          ? state.captureState === 'listening'
-            ? 'recording+listening'
-            : 'recording'
-          : state.captureState === 'recording'
-            ? 'recording+listening'
-            : 'listening';
-      await saveAndBroadcast({ captureState: nextState, lastError: undefined });
-      break;
-    }
-    case 'STATUS': {
-      const s = env.payload as ProtocolPayloads['STATUS'];
-      await saveAndBroadcast({
-        captureState: s.state,
-        elapsedSec: s.elapsedSec,
-        levelDb: s.levelDb,
-        silentWarning: s.silentWarning,
-      });
-      break;
-    }
-    case 'CAPTURE_SAVED': {
-      const saved = env.payload as ProtocolPayloads['CAPTURE_SAVED'];
-      await saveAndBroadcast({
-        lastSavedMessage: `Saved to Captures inbox (${saved.durationSec.toFixed(1)} s${saved.silent ? ', silent' : ''})`,
-      });
-      break;
-    }
-    case 'CAPTURE_ERROR': {
-      const err = env.payload as ProtocolPayloads['CAPTURE_ERROR'];
-      await saveAndBroadcast({
-        lastError: { code: err.code, message: err.message },
-      });
-      if (err.code === 'NEEDS_GESTURE') {
-        await chrome.tabs.update(tabId, { active: true });
-      }
-      break;
-    }
-    case 'REQUEST_STREAM': {
-      const req = env.payload as ProtocolPayloads['REQUEST_STREAM'];
-      if (state.targetTabId !== undefined) {
-        try {
-          const streamId = await requestTabStreamId(state.targetTabId, tabId);
-          postToStudio(
-            tabId,
-            createEnvelope('ext', 'CAPTURE_START', {
-              streamId,
-              mode: req.mode,
-              source: {
-                tabId: state.targetTabId,
-                title: state.sourceTitle ?? 'Tab Audio',
-                url: state.sourceUrl ?? '',
-              },
-            }),
-          );
-        } catch (err) {
-          await saveAndBroadcast({
-            lastError: {
-              code: 'STREAM_FAILED',
-              message: err instanceof Error ? err.message : String(err),
-            },
-          });
+async function openStudioWithHandoff(req: StudioHandoffRequest): Promise<void> {
+  await savePendingStudioHandoff(req);
+  const query = new URLSearchParams({
+    handoff: req.captureId,
+    mode: req.mode,
+  });
+  if (req.projectId) query.set('projectId', req.projectId);
+  if (req.projectName) query.set('projectName', req.projectName);
+
+  const studioUrl = `${chrome.runtime.getURL('studio.html')}?${query.toString()}`;
+  const studioTabs = await chrome.tabs.query({ url: [`${chrome.runtime.getURL('studio.html')}*`] });
+  const openTab = studioTabs[0];
+
+  if (openTab?.id !== undefined) {
+    const port = studioPorts.get(openTab.id);
+    if (port) {
+      try {
+        port.postMessage(createEnvelope('ext', 'HANDOFF_IMPORT', req));
+        await chrome.tabs.update(openTab.id, { active: true });
+        if (openTab.windowId !== undefined) {
+          await chrome.windows.update(openTab.windowId, { focused: true });
         }
+        return;
+      } catch {
+        studioPorts.delete(openTab.id);
       }
-      break;
     }
-    default:
-      break;
+    await chrome.tabs.update(openTab.id, { url: studioUrl, active: true });
+    if (openTab.windowId !== undefined) {
+      await chrome.windows.update(openTab.windowId, { focused: true });
+    }
+  } else {
+    await chrome.tabs.create({ url: studioUrl, active: true });
   }
 }
 
 chrome.runtime.onConnect.addListener((port) => {
+  if (port.name === 'synpler-offscreen') {
+    offscreenPort = port;
+    port.onMessage.addListener((raw: unknown) => {
+      const m = raw as {
+        type?: string;
+        state?: Partial<ExtensionUiState>;
+        result?: StagedCaptureResult;
+        code?: CaptureErrorCode;
+        message?: string;
+      };
+      if (!m?.type) return;
+
+      void (async () => {
+        if (m.type === 'OFFSCREEN_STATE' && m.state) {
+          await saveAndBroadcast(m.state);
+        } else if (m.type === 'OFFSCREEN_COMPLETED' && m.result) {
+          await setStagedCaptureMeta(m.result);
+          await saveAndBroadcast({
+            phase: 'result',
+            countdownLeft: undefined,
+            elapsedSec: m.result.durationSec,
+            levelDb: -120,
+            silentWarning: m.result.silent,
+            result: m.result,
+            lastError: undefined,
+          });
+          await closeOffscreenIfIdle();
+        } else if (m.type === 'OFFSCREEN_CANCELLED') {
+          const prevResult = state.result ?? (await getStagedCaptureMeta()) ?? undefined;
+          await saveAndBroadcast({
+            phase: prevResult ? 'result' : 'idle',
+            countdownLeft: undefined,
+            elapsedSec: 0,
+            levelDb: -120,
+            liveWaveBars: [],
+            silentWarning: false,
+            result: prevResult,
+          });
+          await closeOffscreenIfIdle();
+        } else if (m.type === 'OFFSCREEN_ERROR') {
+          const prevResult = state.result ?? (await getStagedCaptureMeta()) ?? undefined;
+          await saveAndBroadcast({
+            phase: prevResult ? 'result' : 'idle',
+            countdownLeft: undefined,
+            elapsedSec: 0,
+            levelDb: -120,
+            liveWaveBars: [],
+            silentWarning: false,
+            result: prevResult,
+            lastError: {
+              code: m.code ?? 'STREAM_FAILED',
+              message: m.message ?? 'Recording failed.',
+            },
+          });
+          await closeOffscreenIfIdle();
+        }
+      })();
+    });
+
+    port.onDisconnect.addListener(() => {
+      if (offscreenPort === port) offscreenPort = null;
+    });
+    return;
+  }
+
   if (port.name === 'synpler-studio') {
     const tabId = port.sender?.tab?.id;
     if (tabId === undefined) return;
     studioPorts.set(tabId, port);
-    void saveAndBroadcast({ studioTabId: tabId, studioConnected: true });
-
-    port.onMessage.addListener((msg: unknown) => {
-      if (isProtocolEnvelope(msg)) {
-        void handleStudioMessage(tabId, msg);
-      }
-    });
-
+    port.postMessage(createEnvelope('ext', 'EXT_PRESENT', { extVersion: '0.1.0' }));
     port.onDisconnect.addListener(() => {
       if (studioPorts.get(tabId) === port) {
         studioPorts.delete(tabId);
-      }
-      if (studioPorts.size === 0) {
-        void saveAndBroadcast({
-          studioConnected: false,
-          studioTabId: undefined,
-          captureState: 'idle',
-          elapsedSec: 0,
-        });
       }
     });
     return;
@@ -362,31 +366,49 @@ chrome.runtime.onConnect.addListener((port) => {
     });
 
     port.onMessage.addListener((raw: unknown) => {
-      const cmd = raw as { type?: string; tabId?: number };
+      const cmd = raw as {
+        type?: string;
+        tabId?: number;
+        title?: string;
+        url?: string;
+        streamId?: string;
+        countdownSec?: number;
+        captureId?: string;
+        handoff?: StudioHandoffRequest;
+      };
       void (async () => {
         await loadState();
-        if (cmd.type === 'CMD_OPEN_STUDIO') {
-          const existing = await findStudioTab();
-          if (existing?.id !== undefined) {
-            await chrome.tabs.update(existing.id, { active: true });
-            if (existing.windowId !== undefined) {
-              await chrome.windows.update(existing.windowId, { focused: true });
-            }
-          } else {
-            await chrome.tabs.create({ url: getPrimaryStudioUrl(), active: true });
-          }
-        } else if (cmd.type === 'CMD_RECORD' && cmd.tabId !== undefined) {
-          const tab = await chrome.tabs.get(cmd.tabId);
-          await startCaptureCommand('record', tab);
-        } else if (cmd.type === 'CMD_STOP_RECORD' && state.studioTabId !== undefined) {
-          postToStudio(state.studioTabId, createEnvelope('ext', 'CAPTURE_STOP', {}));
-        } else if (cmd.type === 'CMD_LISTEN_START' && cmd.tabId !== undefined) {
-          const tab = await chrome.tabs.get(cmd.tabId);
-          await startCaptureCommand('listen', tab);
-        } else if (cmd.type === 'CMD_LISTEN_SAVE' && state.studioTabId !== undefined) {
-          postToStudio(state.studioTabId, createEnvelope('ext', 'LISTEN_SAVE', {}));
-        } else if (cmd.type === 'CMD_LISTEN_STOP' && state.studioTabId !== undefined) {
-          postToStudio(state.studioTabId, createEnvelope('ext', 'LISTEN_STOP', {}));
+        if (cmd.type === 'CMD_START_RECORD' && cmd.tabId !== undefined) {
+          await startOffscreenRecording({
+            tabId: cmd.tabId,
+            title: cmd.title,
+            url: cmd.url,
+            streamId: cmd.streamId,
+            countdownSec: cmd.countdownSec,
+          });
+        } else if (cmd.type === 'CMD_STOP_RECORD') {
+          const msg = { target: 'offscreen', type: 'OFFSCREEN_STOP' };
+          if (offscreenPort) offscreenPort.postMessage(msg);
+          else await chrome.runtime.sendMessage(msg).catch(() => {});
+        } else if (cmd.type === 'CMD_CANCEL_COUNTDOWN') {
+          const msg = { target: 'offscreen', type: 'OFFSCREEN_CANCEL' };
+          if (offscreenPort) offscreenPort.postMessage(msg);
+          else await chrome.runtime.sendMessage(msg).catch(() => {});
+        } else if (cmd.type === 'CMD_RECORD_AGAIN') {
+          await setStagedCaptureMeta(null);
+          await chrome.storage.local.remove(STUDIO_HANDOFF_STORAGE_KEY).catch(() => {});
+          await saveAndBroadcast({
+            phase: 'idle',
+            result: undefined,
+            lastError: undefined,
+            elapsedSec: 0,
+            liveWaveBars: [],
+            silentWarning: false,
+          });
+        } else if (cmd.type === 'CMD_OPEN_EDITOR' && cmd.captureId) {
+          await openEditorPage(cmd.captureId);
+        } else if (cmd.type === 'CMD_OPEN_STUDIO' && cmd.handoff) {
+          await openStudioWithHandoff(cmd.handoff);
         }
       })();
     });
@@ -397,19 +419,34 @@ chrome.runtime.onConnect.addListener((port) => {
   }
 });
 
+chrome.runtime.onMessage.addListener((raw: unknown, _sender, sendResponse) => {
+  const m = raw as { type?: string; handoff?: StudioHandoffRequest; result?: StagedCaptureResult } | null;
+  if (!m?.type) return;
+  if (m.type === 'SYNPLER_OPEN_STUDIO_FROM_EDITOR' && m.handoff) {
+    void openStudioWithHandoff(m.handoff).then(() => sendResponse({ ok: true }));
+    return true;
+  }
+  if (m.type === 'SYNPLER_STAGED_UPDATED' && m.result) {
+    void (async () => {
+      await setStagedCaptureMeta(m.result!);
+      await saveAndBroadcast({ result: m.result!, phase: 'result' });
+      sendResponse({ ok: true });
+    })();
+    return true;
+  }
+});
+
 chrome.tabs.onRemoved.addListener((closedTabId) => {
-  void loadState().then((cur) => {
-    if (cur.targetTabId === closedTabId && cur.studioTabId !== undefined) {
-      if (cur.captureState.includes('recording')) {
-        postToStudio(cur.studioTabId, createEnvelope('ext', 'CAPTURE_STOP', {}));
-      }
-      if (cur.captureState.includes('listening')) {
-        postToStudio(cur.studioTabId, createEnvelope('ext', 'LISTEN_STOP', {}));
-      }
-      void saveAndBroadcast({
-        targetTabId: undefined,
-        captureState: 'idle',
-      });
+  void loadState().then(async (cur) => {
+    if (cur.targetTabId !== closedTabId) return;
+    if (cur.phase === 'recording') {
+      const msg = { target: 'offscreen', type: 'OFFSCREEN_STOP' };
+      if (offscreenPort) offscreenPort.postMessage(msg);
+      else await chrome.runtime.sendMessage(msg).catch(() => {});
+    } else if (cur.phase === 'countdown') {
+      const msg = { target: 'offscreen', type: 'OFFSCREEN_CANCEL' };
+      if (offscreenPort) offscreenPort.postMessage(msg);
+      else await chrome.runtime.sendMessage(msg).catch(() => {});
     }
   });
 });

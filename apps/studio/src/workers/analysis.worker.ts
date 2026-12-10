@@ -1,4 +1,5 @@
 import * as Comlink from 'comlink';
+import { sanitizeMusicAnalysis } from '@synpler/shared';
 import { EssentiaWASM } from 'essentia.js/dist/essentia-wasm.es.js';
 import Essentia from 'essentia.js/dist/essentia.js-core.es.js';
 import {
@@ -165,3 +166,41 @@ const analysisApi = {
 export type AnalysisWorkerApi = typeof analysisApi;
 
 Comlink.expose(analysisApi);
+
+self.addEventListener('message', (event: MessageEvent) => {
+  const msg = event.data as {
+    type?: string;
+    id?: string;
+    pcmMono?: Float32Array;
+    sampleRate?: number;
+  } | null;
+  if (!msg || msg.type !== 'synpler:analyze' || !msg.id || !msg.pcmMono || !msg.sampleRate) {
+    return;
+  }
+  try {
+    const raw = analysisApi.analyze(msg.pcmMono, msg.sampleRate);
+    const sanitized = sanitizeMusicAnalysis({
+      peakDb: raw.peakDb ?? -120,
+      durationSec: msg.pcmMono.length / msg.sampleRate,
+      bpm: raw.bpm,
+      bpmConfidence: raw.bpmConfidence,
+      beatCount: raw.beatsSec?.length,
+      key: raw.key,
+      scale: raw.scale,
+      keyStrength: raw.keyStrength,
+    });
+    self.postMessage({
+      type: 'synpler:analyze-result',
+      id: msg.id,
+      ok: true,
+      result: sanitized,
+    });
+  } catch (err) {
+    self.postMessage({
+      type: 'synpler:analyze-result',
+      id: msg.id,
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+});
