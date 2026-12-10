@@ -21,7 +21,7 @@ export function CaptureBanners() {
         display: 'flex',
         flexDirection: 'column',
         gap: 6,
-        padding: '6px 14px',
+        padding: '8px 16px',
         background: 'var(--bg-2)',
         borderBottom: '1px solid var(--border-subtle)',
         fontSize: 12,
@@ -34,10 +34,10 @@ export function CaptureBanners() {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            background: 'rgba(245, 165, 36, 0.14)',
-            border: '1px solid var(--status-warn)',
-            borderRadius: 'var(--radius-sm)',
-            padding: '6px 10px',
+            background: 'rgba(245, 158, 11, 0.12)',
+            border: '1px solid rgba(245, 158, 11, 0.45)',
+            borderRadius: 'var(--radius-md)',
+            padding: '8px 12px',
           }}
         >
           <span>
@@ -45,9 +45,10 @@ export function CaptureBanners() {
           </span>
           <button
             type="button"
+            className="btn-pill btn-compact"
             data-testid="capture-gesture-btn"
             onClick={() => captureManager.requestGestureResolvedCapture()}
-            style={{ borderColor: 'var(--status-warn)' }}
+            style={{ borderColor: 'var(--status-warn)', color: '#fcd34d' }}
           >
             Click to start capture
           </button>
@@ -63,10 +64,10 @@ export function CaptureBanners() {
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: 10,
-            background: 'rgba(91, 141, 239, 0.12)',
-            border: '1px solid var(--accent-daw)',
-            borderRadius: 'var(--radius-sm)',
-            padding: '6px 10px',
+            background: 'rgba(45, 212, 255, 0.08)',
+            border: '1px solid rgba(45, 212, 255, 0.35)',
+            borderRadius: 'var(--radius-md)',
+            padding: '8px 12px',
           }}
         >
           <span>
@@ -75,6 +76,7 @@ export function CaptureBanners() {
           <div style={{ display: 'flex', gap: 6 }}>
             <button
               type="button"
+              className="btn-pill btn-compact btn-cyan"
               data-testid={`capture-recover-btn-${rec.sessionId}`}
               onClick={() => void captureManager.recoverPendingCapture(rec.sessionId)}
             >
@@ -82,6 +84,7 @@ export function CaptureBanners() {
             </button>
             <button
               type="button"
+              className="btn-pill btn-compact"
               data-testid={`capture-discard-btn-${rec.sessionId}`}
               onClick={() => void captureManager.discardPendingCapture(rec.sessionId)}
             >
@@ -94,19 +97,21 @@ export function CaptureBanners() {
       {ui.captureSessionState !== 'idle' && (
         <div
           data-testid="capture-active-bar"
+          className="studio-well"
           style={{
             display: 'flex',
             flexWrap: 'wrap',
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: 10,
+            padding: '8px 12px',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             {ui.captureSessionState.includes('recording') && (
               <span
                 data-testid="capturing-badge"
-                style={{ color: 'var(--status-err)', fontWeight: 600 }}
+                style={{ color: 'var(--accent-primary)', fontWeight: 700 }}
               >
                 ● Capturing: {ui.captureSourceTitle || 'Tab'} ({formatDuration(ui.captureElapsedSec)})
               </span>
@@ -114,12 +119,12 @@ export function CaptureBanners() {
             {ui.captureSessionState.includes('listening') && (
               <span
                 data-testid="listening-badge"
-                style={{ color: 'var(--accent-lab)', fontWeight: 600 }}
+                style={{ color: 'var(--accent-lab)', fontWeight: 700 }}
               >
                 ◎ Listening: {ui.captureSourceTitle || 'Tab'} (30s buffer)
               </span>
             )}
-            <span className="mono" style={{ color: 'var(--text-secondary)' }}>
+            <span className="badge-chip mono" style={{ color: '#7ee7ff' }}>
               {ui.captureLevelDb > -119 ? `${ui.captureLevelDb.toFixed(1)} dBFS` : '-∞ dBFS'}
             </span>
             {ui.captureSilentWarning && (
@@ -133,6 +138,7 @@ export function CaptureBanners() {
             {ui.captureSessionState === 'listening' && (
               <button
                 type="button"
+                className="btn-pill btn-compact btn-primary"
                 data-testid="capture-record-btn"
                 onClick={() => void captureManager.recordStartWhileListening()}
               >
@@ -142,6 +148,7 @@ export function CaptureBanners() {
             {ui.captureSessionState.includes('listening') && (
               <button
                 type="button"
+                className="btn-pill btn-compact btn-cyan"
                 data-testid="capture-save-30s-btn"
                 onClick={() => void captureManager.saveListenSnapshot()}
               >
@@ -151,6 +158,7 @@ export function CaptureBanners() {
             {ui.captureSessionState.includes('recording') && (
               <button
                 type="button"
+                className="btn-pill btn-compact btn-danger"
                 data-testid="capture-stop-record-btn"
                 onClick={() => void captureManager.stopRecording()}
               >
@@ -160,6 +168,7 @@ export function CaptureBanners() {
             {ui.captureSessionState.includes('listening') && (
               <button
                 type="button"
+                className="btn-pill btn-compact"
                 data-testid="capture-stop-listen-btn"
                 onClick={() => void captureManager.stopListening()}
               >
@@ -177,14 +186,16 @@ export function CaptureBanners() {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            color: 'var(--accent-lab)',
+            color: '#7ee7ff',
+            padding: '4px 6px',
           }}
         >
           <span>{ui.captureNotice}</span>
           <button
             type="button"
+            className="btn-pill btn-compact"
             onClick={() => setUi({ captureNotice: undefined })}
-            style={{ fontSize: 11, padding: '2px 8px' }}
+            style={{ fontSize: 11, padding: '2px 10px' }}
           >
             Dismiss
           </button>

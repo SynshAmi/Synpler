@@ -169,16 +169,14 @@ export function MidiView() {
     >
       {/* Top Clip & Transport Bar */}
       <div
+        className="studio-card"
         style={{
           display: 'flex',
           flexWrap: 'wrap',
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: 8,
-          background: 'var(--bg-1)',
-          border: '1px solid var(--border-subtle)',
-          borderRadius: 'var(--radius-md)',
-          padding: '8px 12px',
+          padding: '10px 14px',
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -347,16 +345,14 @@ export function MidiView() {
 
       {/* Editor Tools + Export / DAW Bar */}
       <div
+        className="studio-card"
         style={{
           display: 'flex',
           flexWrap: 'wrap',
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: 8,
-          background: 'var(--bg-1)',
-          border: '1px solid var(--border-subtle)',
-          borderRadius: 'var(--radius-md)',
-          padding: '8px 12px',
+          padding: '10px 14px',
           fontSize: 12,
         }}
       >

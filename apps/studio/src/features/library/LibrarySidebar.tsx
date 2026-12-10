@@ -2,13 +2,8 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { useRef, useState } from 'react';
 import { formatDuration } from '../../audio/dsp/time.js';
 import { transportEngine } from '../../audio/engine/transport.js';
-import { downloadAssetOriginal, importAudioFiles } from '../import/import-files.js';
-import {
-  sendAssetToNewTrackAction,
-} from '../../state/actions/daw.js';
-import {
-  setSamplerSourceAction,
-} from '../../state/actions/lab.js';
+import { sendAssetToNewTrackAction } from '../../state/actions/daw.js';
+import { setSamplerSourceAction } from '../../state/actions/lab.js';
 import {
   deleteAssetAction,
   findAssetReferences,
@@ -17,6 +12,8 @@ import {
 } from '../../state/actions/project.js';
 import type { Asset } from '../../state/schema.js';
 import { useStudioStore } from '../../state/store.js';
+import { PauseIcon, PlayIcon, SearchIcon, UploadIcon } from '../../ui/Icons.js';
+import { downloadAssetOriginal, importAudioFiles } from '../import/import-files.js';
 import { ExtractMidiDialog } from '../midi/ExtractMidiDialog.js';
 
 export function LibrarySidebar() {
@@ -67,6 +64,7 @@ export function LibrarySidebar() {
   const renderAssetRow = (asset: Asset) => {
     const selected = ui.selectedAssetId === asset.id;
     const playing = ui.previewAssetId === asset.id;
+    const isStem = asset.kind === 'stem';
     return (
       <div
         key={asset.id}
@@ -76,16 +74,43 @@ export function LibrarySidebar() {
           e.dataTransfer.setData('application/x-synpler-asset', asset.id);
         }}
         style={{
-          padding: '8px 10px',
-          background: selected ? 'var(--bg-3)' : 'var(--bg-2)',
+          padding: '9px 10px',
+          background: selected ? 'var(--bg-4)' : 'var(--bg-3)',
           border: `1px solid ${selected ? 'var(--accent-lab)' : 'var(--border-subtle)'}`,
-          borderRadius: 'var(--radius-sm)',
+          borderRadius: 'var(--radius-md)',
           display: 'flex',
           flexDirection: 'column',
-          gap: 4,
+          gap: 7,
+          boxShadow: selected
+            ? '0 0 0 1px rgba(45,212,255,0.22), 0 4px 12px rgba(0,0,0,0.28)'
+            : 'inset 0 1px 0 rgba(255,255,255,0.04)',
+          transition: 'border-color 0.14s ease, background 0.14s ease',
         }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <button
+            type="button"
+            aria-label={playing ? 'Stop' : 'Play'}
+            onClick={() =>
+              playing
+                ? transportEngine.stopPreview()
+                : void transportEngine.previewAsset(project.id, asset)
+            }
+            className={playing ? 'btn-cyan' : undefined}
+            style={{
+              width: 26,
+              height: 26,
+              padding: 0,
+              borderRadius: 'var(--radius-pill)',
+              flexShrink: 0,
+              background: playing ? 'rgba(45,212,255,0.2)' : 'var(--bg-0)',
+              borderColor: playing ? 'var(--accent-lab)' : 'var(--border-subtle)',
+              color: playing ? 'var(--accent-lab)' : 'var(--text-primary)',
+            }}
+          >
+            {playing ? <PauseIcon size={10} /> : <PlayIcon size={10} />}
+          </button>
+
           {renamingId === asset.id ? (
             <form
               onSubmit={(e) => {
@@ -104,7 +129,7 @@ export function LibrarySidebar() {
                   setRenamingId(null);
                 }}
                 autoFocus
-                style={{ width: '100%' }}
+                style={{ width: '100%', padding: '3px 7px' }}
               />
             </form>
           ) : (
@@ -114,52 +139,84 @@ export function LibrarySidebar() {
               style={{
                 background: 'transparent',
                 border: 'none',
+                boxShadow: 'none',
                 padding: 0,
+                justifyContent: 'flex-start',
                 textAlign: 'left',
                 fontWeight: 600,
+                fontSize: 12.5,
                 flex: 1,
+                minWidth: 0,
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',
+                display: 'block',
               }}
               title={asset.name}
             >
               {asset.name}
             </button>
           )}
-          <span className="mono" style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+        </div>
+
+        {/* Metadata chips */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+            <span
+              className="badge-chip"
+              style={{
+                fontSize: 10,
+                padding: '1px 7px',
+                background: isStem ? 'var(--accent-sequencer-soft)' : 'rgba(255,255,255,0.05)',
+                color: isStem ? '#ddb7ff' : 'var(--text-secondary)',
+              }}
+            >
+              {asset.kind}
+              {asset.inbox ? ' · New' : ''}
+              {asset.origin?.capture?.silent ? ' · Silent' : ''}
+            </span>
+            {asset.analysis?.bpm && (
+              <span
+                className="badge-chip mono"
+                style={{
+                  fontSize: 10,
+                  padding: '1px 7px',
+                  background: 'var(--accent-lab-soft)',
+                  color: '#7ee7ff',
+                  borderColor: 'rgba(45,212,255,0.28)',
+                }}
+              >
+                {Math.round(asset.analysis.bpm)} BPM
+              </span>
+            )}
+            {asset.analysis?.key && (
+              <span
+                className="badge-chip"
+                style={{
+                  fontSize: 10,
+                  padding: '1px 7px',
+                  background: 'var(--accent-sequencer-soft)',
+                  color: '#ddb7ff',
+                  borderColor: 'rgba(183,109,255,0.28)',
+                }}
+              >
+                {asset.analysis.key}
+              </span>
+            )}
+          </div>
+          <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
             {formatDuration(asset.durationSec)}
           </span>
         </div>
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, color: 'var(--text-secondary)' }}>
-          <span>
-            {asset.kind}
-            {asset.inbox ? ' · New' : ''}
-            {asset.origin?.capture?.silent ? ' · Silent' : ''}
-          </span>
-          {asset.analysis?.bpm && (
-            <span className="mono">{Math.round(asset.analysis.bpm)} BPM</span>
-          )}
-        </div>
-
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 2 }}>
-          <button
-            type="button"
-            style={{ fontSize: 11, padding: '2px 6px' }}
-            onClick={() =>
-              playing
-                ? transportEngine.stopPreview()
-                : void transportEngine.previewAsset(project.id, asset)
-            }
-          >
-            {playing ? 'Stop' : 'Play'}
-          </button>
+        {/* Quick actions */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
           {asset.inbox ? (
             <>
               <button
                 type="button"
-                style={{ fontSize: 11, padding: '2px 6px' }}
+                className="btn-compact btn-cyan"
+                style={{ fontSize: 11, padding: '3px 8px' }}
                 onClick={() => {
                   keepAssetFromInboxAction(asset.id);
                   setUi({ selectedAssetId: asset.id, activeTab: 'lab' });
@@ -169,7 +226,8 @@ export function LibrarySidebar() {
               </button>
               <button
                 type="button"
-                style={{ fontSize: 11, padding: '2px 6px' }}
+                className="btn-compact"
+                style={{ fontSize: 11, padding: '3px 8px' }}
                 onClick={() => keepAssetFromInboxAction(asset.id)}
               >
                 Keep
@@ -179,7 +237,7 @@ export function LibrarySidebar() {
             <>
               <button
                 type="button"
-                style={{ fontSize: 11, padding: '2px 6px' }}
+                style={{ fontSize: 11, padding: '3px 7px' }}
                 onClick={() => {
                   setRenamingId(asset.id);
                   setRenameDraft(asset.name);
@@ -189,14 +247,19 @@ export function LibrarySidebar() {
               </button>
               <button
                 type="button"
-                style={{ fontSize: 11, padding: '2px 6px' }}
+                style={{ fontSize: 11, padding: '3px 7px' }}
                 onClick={() => void downloadAssetOriginal(project.id, asset)}
               >
                 Download
               </button>
               <button
                 type="button"
-                style={{ fontSize: 11, padding: '2px 6px' }}
+                style={{
+                  fontSize: 11,
+                  padding: '3px 7px',
+                  borderColor: 'rgba(255,86,52,0.35)',
+                  color: '#ffb4a4',
+                }}
                 title="Load as Sampler source"
                 onClick={() => setSamplerSourceAction(asset.id)}
               >
@@ -204,7 +267,12 @@ export function LibrarySidebar() {
               </button>
               <button
                 type="button"
-                style={{ fontSize: 11, padding: '2px 6px' }}
+                style={{
+                  fontSize: 11,
+                  padding: '3px 7px',
+                  borderColor: 'rgba(245,158,11,0.35)',
+                  color: '#fcd34d',
+                }}
                 title="Add to new DAW track at playhead"
                 onClick={() => sendAssetToNewTrackAction(asset.id, ui.transportBeat)}
               >
@@ -212,7 +280,12 @@ export function LibrarySidebar() {
               </button>
               <button
                 type="button"
-                style={{ fontSize: 11, padding: '2px 6px' }}
+                style={{
+                  fontSize: 11,
+                  padding: '3px 7px',
+                  borderColor: 'rgba(34,197,94,0.35)',
+                  color: '#86efac',
+                }}
                 title="Extract MIDI notes via Basic Pitch"
                 onClick={() => setMidiExtractAsset(asset)}
               >
@@ -222,7 +295,7 @@ export function LibrarySidebar() {
           )}
           <button
             type="button"
-            style={{ fontSize: 11, padding: '2px 6px' }}
+            style={{ fontSize: 11, padding: '3px 7px', color: 'var(--text-secondary)' }}
             onClick={() => requestDelete(asset.id)}
           >
             {asset.inbox ? 'Discard' : 'Delete'}
@@ -236,41 +309,74 @@ export function LibrarySidebar() {
 
   return (
     <aside className="sidebar" data-testid="library-sidebar">
-      <div style={{ padding: 10, borderBottom: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <div style={{ display: 'flex', gap: 6 }}>
-          <input
-            ref={fileInputRef}
-            type="file"
-            multiple
-            accept="audio/*,.wav,.mp3,.flac,.ogg,.opus,.m4a,.aac"
-            style={{ display: 'none' }}
-            data-testid="import-file-input"
-            onChange={(e) => {
-              const selected = e.target.files ? Array.from(e.target.files) : [];
-              e.target.value = '';
-              void handleImport(selected);
-            }}
-          />
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            style={{ flex: 1, borderColor: 'var(--accent-lab)' }}
-            data-testid="import-btn"
-          >
-            + Import Audio
-          </button>
+      <div
+        style={{
+          padding: 12,
+          borderBottom: '1px solid var(--border-subtle)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 9,
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div>
+            <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 14 }}>
+              Sound Library
+            </div>
+            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+              Samples, captures & stems
+            </div>
+          </div>
+          <span className="badge-chip mono">{allAssets.length}</span>
         </div>
+
         <input
-          type="search"
-          placeholder="Search library..."
-          value={ui.librarySearch}
-          onChange={(e) => setUi({ librarySearch: e.target.value })}
+          ref={fileInputRef}
+          type="file"
+          multiple
+          accept="audio/*,.wav,.mp3,.flac,.ogg,.opus,.m4a,.aac"
+          style={{ display: 'none' }}
+          data-testid="import-file-input"
+          onChange={(e) => {
+            const selected = e.target.files ? Array.from(e.target.files) : [];
+            e.target.value = '';
+            void handleImport(selected);
+          }}
         />
+        <button
+          type="button"
+          className="btn-pill btn-primary"
+          onClick={() => fileInputRef.current?.click()}
+          style={{ width: '100%', padding: '8px 14px' }}
+          data-testid="import-btn"
+        >
+          <UploadIcon size={14} />
+          <span>+ Import Audio</span>
+        </button>
+
+        <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+          <SearchIcon
+            size={13}
+            style={{ position: 'absolute', left: 10, color: 'var(--text-muted)', pointerEvents: 'none' }}
+          />
+          <input
+            type="search"
+            placeholder="Search library..."
+            value={ui.librarySearch}
+            onChange={(e) => setUi({ librarySearch: e.target.value })}
+            style={{ width: '100%', paddingLeft: 30, borderRadius: 'var(--radius-pill)' }}
+          />
+        </div>
+
         {ui.importError && (
           <div
             data-testid="import-error"
             style={{
-              color: 'var(--status-err)',
+              color: '#fca5a5',
+              background: 'rgba(239,68,68,0.12)',
+              border: '1px solid rgba(239,68,68,0.35)',
+              borderRadius: 'var(--radius-md)',
+              padding: '8px 10px',
               fontSize: 12,
               whiteSpace: 'pre-wrap',
               display: 'flex',
@@ -284,7 +390,7 @@ export function LibrarySidebar() {
               type="button"
               aria-label="Dismiss import error"
               onClick={() => setUi({ importError: undefined })}
-              style={{ fontSize: 10, padding: '1px 5px', flexShrink: 0 }}
+              style={{ fontSize: 10, padding: '1px 6px', flexShrink: 0 }}
             >
               ×
             </button>
@@ -292,28 +398,49 @@ export function LibrarySidebar() {
         )}
       </div>
 
-      <div style={{ flex: 1, overflow: 'auto', padding: 10, display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div style={{ flex: 1, overflow: 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 16 }}>
         {inboxAssets.length > 0 && (
           <section>
-            <div style={{ fontSize: 11, textTransform: 'uppercase', color: 'var(--text-secondary)', marginBottom: 6 }}>
+            <div
+              style={{
+                fontSize: 11,
+                fontWeight: 700,
+                letterSpacing: 0.6,
+                textTransform: 'uppercase',
+                color: 'var(--accent-primary)',
+                marginBottom: 8,
+              }}
+            >
               Captures inbox ({inboxAssets.length})
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
               {inboxAssets.map(renderAssetRow)}
             </div>
           </section>
         )}
 
         <section>
-          <div style={{ fontSize: 11, textTransform: 'uppercase', color: 'var(--text-secondary)', marginBottom: 6 }}>
+          <div
+            style={{
+              fontSize: 11,
+              fontWeight: 700,
+              letterSpacing: 0.6,
+              textTransform: 'uppercase',
+              color: 'var(--text-secondary)',
+              marginBottom: 8,
+            }}
+          >
             Audio ({audioAssets.length})
           </div>
           {audioAssets.length === 0 ? (
-            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-              Drop WAV/MP3/FLAC/OGG/M4A files here or click Import Audio.
+            <div
+              className="studio-well"
+              style={{ fontSize: 12, color: 'var(--text-muted)', padding: 12, lineHeight: 1.5 }}
+            >
+              Drop WAV/MP3/FLAC/OGG/M4A files anywhere in Synpler or click Import Audio.
             </div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
               {audioAssets.map(renderAssetRow)}
             </div>
           )}
@@ -321,7 +448,16 @@ export function LibrarySidebar() {
 
         {stemAssets.length > 0 && (
           <section data-testid="library-stems-section">
-            <div style={{ fontSize: 11, textTransform: 'uppercase', color: 'var(--text-secondary)', marginBottom: 6 }}>
+            <div
+              style={{
+                fontSize: 11,
+                fontWeight: 700,
+                letterSpacing: 0.6,
+                textTransform: 'uppercase',
+                color: '#ddb7ff',
+                marginBottom: 8,
+              }}
+            >
               Stems ({stemAssets.length})
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -342,9 +478,9 @@ export function LibrarySidebar() {
                       style={{
                         display: 'flex',
                         flexDirection: 'column',
-                        gap: 4,
-                        paddingLeft: 6,
-                        borderLeft: '2px solid var(--accent-lab)',
+                        gap: 6,
+                        paddingLeft: 8,
+                        borderLeft: '2px solid var(--accent-sequencer)',
                       }}
                     >
                       <div
@@ -360,7 +496,7 @@ export function LibrarySidebar() {
                       >
                         From: {parentAsset?.name ?? 'Unknown source'}
                       </div>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
                         {items.map(renderAssetRow)}
                       </div>
                     </div>
@@ -373,10 +509,19 @@ export function LibrarySidebar() {
 
         {renderAssets.length > 0 && (
           <section>
-            <div style={{ fontSize: 11, textTransform: 'uppercase', color: 'var(--text-secondary)', marginBottom: 6 }}>
+            <div
+              style={{
+                fontSize: 11,
+                fontWeight: 700,
+                letterSpacing: 0.6,
+                textTransform: 'uppercase',
+                color: 'var(--text-secondary)',
+                marginBottom: 8,
+              }}
+            >
               Renders ({renderAssets.length})
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
               {renderAssets.map(renderAssetRow)}
             </div>
           </section>
@@ -397,20 +542,22 @@ export function LibrarySidebar() {
         <Dialog.Portal>
           <Dialog.Overlay className="dialog-overlay" />
           <Dialog.Content className="dialog-content" style={{ width: 420 }}>
-            <Dialog.Title style={{ margin: '0 0 8px', fontSize: 16 }}>Asset is in use</Dialog.Title>
-            <p style={{ color: 'var(--text-secondary)', margin: '0 0 12px' }}>
+            <Dialog.Title style={{ margin: '0 0 8px', fontSize: 17, fontFamily: 'var(--font-display)' }}>
+              Asset is in use
+            </Dialog.Title>
+            <p style={{ color: 'var(--text-secondary)', margin: '0 0 16px' }}>
               This asset is referenced by {deleteRefs?.clipCount ?? 0} DAW clips,{' '}
               {deleteRefs?.padCount ?? 0} sampler pads, {deleteRefs?.sliceCount ?? 0} slices,{' '}
               {deleteRefs?.sequencerRowCount ?? 0} sequencer rows, and{' '}
               {deleteRefs?.midiClipCount ?? 0} MIDI clips. Deleting it is undoable.
             </p>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button type="button" onClick={() => setDeleteConfirmId(null)}>
+              <button type="button" className="btn-pill" onClick={() => setDeleteConfirmId(null)}>
                 Cancel
               </button>
               <button
                 type="button"
-                style={{ borderColor: 'var(--status-err)', color: 'var(--status-err)' }}
+                className="btn-pill btn-danger"
                 onClick={() => {
                   if (deleteConfirmId) deleteAssetAction(deleteConfirmId);
                   setDeleteConfirmId(null);

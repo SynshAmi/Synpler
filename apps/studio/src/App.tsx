@@ -19,6 +19,8 @@ import { registerTabSwitchStopHandler, useStudioStore, type StudioTab } from './
 import { bootstrapStudio } from './storage/bootstrap.js';
 import { installTestHooks } from './test-hooks.js';
 
+import { SynplerLogoMark } from './ui/Icons.js';
+
 const TABS: Array<{ id: StudioTab; label: string; accent: string }> = [
   { id: 'lab', label: 'Lab', accent: 'var(--accent-lab)' },
   { id: 'sampler', label: 'Sampler', accent: 'var(--accent-sampler)' },
@@ -112,8 +114,22 @@ export function App() {
 
   if (!ready) {
     return (
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', color: 'var(--text-secondary)' }}>
-        Loading Synpler Studio...
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 14,
+          height: '100vh',
+          background: 'var(--bg-1)',
+          color: 'var(--text-secondary)',
+        }}
+      >
+        <SynplerLogoMark size={44} />
+        <span style={{ fontFamily: 'var(--font-display)', fontWeight: 600, fontSize: 15, color: 'var(--text-primary)' }}>
+          Opening Synpler Studio…
+        </span>
       </div>
     );
   }
@@ -132,28 +148,58 @@ export function App() {
           <LibrarySidebar />
 
           <main className="main-area">
-            <nav className="tab-bar" role="tablist">
-              {TABS.map((t) => {
-                const active = ui.activeTab === t.id;
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    className={`tab-btn ${active ? 'active' : ''}`}
-                    style={active ? { borderTop: `2px solid ${t.accent}` } : undefined}
-                    onClick={() => {
-                      if (!active) {
-                        transportEngine.stopOnTabSwitch();
-                        setUi({ activeTab: t.id });
+            <nav className="tab-bar">
+              <div className="mode-pills" role="tablist">
+                {TABS.map((t) => {
+                  const active = ui.activeTab === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      className={`tab-btn ${active ? 'active' : ''}`}
+                      style={
+                        active
+                          ? {
+                              borderColor: `color-mix(in srgb, ${t.accent} 45%, transparent)`,
+                              boxShadow: `0 2px 10px rgba(0,0,0,0.35), inset 0 -2px 0 ${t.accent}`,
+                            }
+                          : {
+                              borderColor: 'transparent',
+                              boxShadow: 'none',
+                            }
                       }
-                    }}
-                  >
-                    {t.label}
-                  </button>
-                );
-              })}
+                      onClick={() => {
+                        if (!active) {
+                          transportEngine.stopOnTabSwitch();
+                          setUi({ activeTab: t.id });
+                        }
+                      }}
+                    >
+                      <span
+                        className="status-dot"
+                        style={{
+                          width: 7,
+                          height: 7,
+                          background: active ? t.accent : 'var(--text-muted)',
+                          boxShadow: active ? `0 0 8px ${t.accent}` : undefined,
+                        }}
+                      />
+                      <span>{t.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span className="badge-chip mono" style={{ padding: '4px 10px' }}>
+                  {project.bpm.toFixed(1)} BPM · 4/4
+                </span>
+                <span className="badge-chip mono" style={{ padding: '4px 10px', color: 'var(--text-muted)' }}>
+                  48 kHz / 24-bit
+                </span>
+              </div>
             </nav>
 
             <section className="tab-content">
@@ -171,7 +217,12 @@ export function App() {
         </div>
       )}
 
-      {dragOver && <div className="drop-overlay">Drop audio files to import into Synpler</div>}
+      {dragOver && (
+        <div className="drop-overlay">
+          <SynplerLogoMark size={48} />
+          <div>Drop audio files to import into Synpler</div>
+        </div>
+      )}
 
       <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
     </div>

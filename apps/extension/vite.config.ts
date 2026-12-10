@@ -3,6 +3,20 @@ import path from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
+function copyDirMerge(srcDir: string, destDir: string): void {
+  if (!fs.existsSync(srcDir)) return;
+  fs.mkdirSync(destDir, { recursive: true });
+  for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
+    const srcPath = path.join(srcDir, entry.name);
+    const destPath = path.join(destDir, entry.name);
+    if (entry.isDirectory()) {
+      copyDirMerge(srcPath, destPath);
+    } else {
+      fs.copyFileSync(srcPath, destPath);
+    }
+  }
+}
+
 function buildManifestPlugin(): Plugin {
   return {
     name: 'synpler-manifest-generator',
@@ -23,6 +37,19 @@ function buildManifestPlugin(): Plugin {
         contentScripts[0].matches = studioOrigins;
       }
       fs.writeFileSync(path.join(outDir, 'manifest.json'), JSON.stringify(template, null, 2));
+
+      // Bundle built Studio directly inside the extension so Open Studio works without a dev server.
+      const studioDistDir = path.resolve(__dirname, '../studio/dist');
+      const studioIndex = path.join(studioDistDir, 'index.html');
+      if (!fs.existsSync(studioIndex)) {
+        throw new Error(
+          `Missing Studio build at ${studioIndex}. Run "pnpm --filter @synpler/studio build" first.`,
+        );
+      }
+      fs.copyFileSync(studioIndex, path.join(outDir, 'studio.html'));
+      for (const folder of ['assets', 'worklets', 'instruments', 'models']) {
+        copyDirMerge(path.join(studioDistDir, folder), path.join(outDir, folder));
+      }
     },
   };
 }

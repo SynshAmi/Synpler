@@ -135,17 +135,17 @@ export function WaveformView({
     const splitChannels =
       stereoView && asset.channels === 2
         ? [
-            { waveColor: '#48c9b0', progressColor: '#76e0cc' },
-            { waveColor: '#3aa892', progressColor: '#66cfb9' },
+            { waveColor: '#2dd4ff', progressColor: '#ff5634' },
+            { waveColor: '#0ea5e9', progressColor: '#ff7a5c' },
           ]
         : undefined;
 
     const ws = WaveSurfer.create({
       container,
-      height: stereoView && asset.channels === 2 ? 180 : 140,
-      waveColor: '#48c9b0',
-      progressColor: '#76e0cc',
-      cursorColor: '#e9edf5',
+      height: stereoView && asset.channels === 2 ? 190 : 152,
+      waveColor: '#2dd4ff',
+      progressColor: '#ff5634',
+      cursorColor: '#ffffff',
       cursorWidth: 2,
       minPxPerSec: zoomPxPerSec,
       fillParent: true,
@@ -172,7 +172,7 @@ export function WaveformView({
     overlayCanvasRef.current = canvas;
 
     regionsPlugin.enableDragSelection({
-      color: 'rgba(72, 201, 176, 0.22)',
+      color: 'rgba(255, 86, 52, 0.2)',
       drag: true,
       resize: true,
     });
@@ -300,7 +300,7 @@ export function WaveformView({
     activeRegionRef.current = plugin.addRegion({
       start: region.startSec,
       end: region.endSec,
-      color: 'rgba(72, 201, 176, 0.22)',
+      color: 'rgba(255, 86, 52, 0.2)',
       drag: true,
       resize: true,
     });

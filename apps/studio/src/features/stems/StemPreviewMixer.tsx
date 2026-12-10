@@ -116,14 +116,12 @@ export function StemPreviewMixer({ stems }: StemPreviewMixerProps) {
   return (
     <div
       data-testid="stem-preview-mixer"
+      className="studio-card"
       style={{
-        background: 'var(--bg-1)',
-        border: '1px solid var(--border-subtle)',
-        borderRadius: 'var(--radius-md)',
-        padding: 12,
+        padding: 16,
         display: 'flex',
         flexDirection: 'column',
-        gap: 10,
+        gap: 12,
       }}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>

@@ -62,9 +62,24 @@ export function ProjectsScreen() {
   };
 
   return (
-    <div style={{ padding: 24, maxWidth: 820, margin: '0 auto', width: '100%' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
-        <h2 style={{ margin: 0 }}>Projects</h2>
+    <div style={{ padding: 28, maxWidth: 920, margin: '0 auto', width: '100%' }}>
+      <div
+        className="studio-card"
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          marginBottom: 18,
+          gap: 12,
+          flexWrap: 'wrap',
+        }}
+      >
+        <div>
+          <h2 style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: 22 }}>Projects</h2>
+          <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
+            Manage local studio projects, backups, and portable ZIP bundles
+          </div>
+        </div>
         <div style={{ display: 'flex', gap: 8 }}>
           <input
             ref={importInputRef}
@@ -80,13 +95,14 @@ export function ProjectsScreen() {
           />
           <button
             type="button"
+            className="btn-pill"
             disabled={zipBusy}
             data-testid="import-project-zip-btn"
             onClick={() => importInputRef.current?.click()}
           >
             {zipBusy ? 'Working...' : 'Import ZIP'}
           </button>
-          <button type="button" onClick={() => setUi({ activeScreen: 'studio' })}>
+          <button type="button" className="btn-pill btn-cyan" onClick={() => setUi({ activeScreen: 'studio' })}>
             Back to Studio
           </button>
         </div>
@@ -97,11 +113,11 @@ export function ProjectsScreen() {
           data-testid="projects-zip-error"
           style={{
             marginBottom: 14,
-            padding: 10,
-            borderRadius: 'var(--radius-sm)',
+            padding: '10px 14px',
+            borderRadius: 'var(--radius-md)',
             background: 'rgba(239, 68, 68, 0.14)',
-            border: '1px solid var(--status-err)',
-            color: 'var(--status-err)',
+            border: '1px solid rgba(239, 68, 68, 0.45)',
+            color: '#fca5a5',
             fontSize: 13,
           }}
         >
@@ -109,37 +125,42 @@ export function ProjectsScreen() {
         </div>
       )}
 
-      <div style={{ display: 'flex', gap: 8, marginBottom: 18 }}>
+      <div className="studio-card" style={{ display: 'flex', gap: 10, marginBottom: 18, padding: 14 }}>
         <input
           type="text"
           placeholder="New project name..."
           value={newName}
           onChange={(e) => setNewName(e.target.value)}
-          style={{ flex: 1 }}
+          style={{ flex: 1, borderRadius: 'var(--radius-pill)', padding: '8px 14px' }}
         />
-        <button type="button" onClick={() => void handleCreate()} data-testid="new-project-btn">
+        <button
+          type="button"
+          className="btn-pill btn-primary"
+          onClick={() => void handleCreate()}
+          data-testid="new-project-btn"
+        >
           New Project
         </button>
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         {projectList.map((item) => {
           const isCurrent = item.id === currentProjectId;
           return (
             <div
               key={item.id}
+              className="studio-card"
               style={{
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                padding: '10px 14px',
-                background: 'var(--bg-1)',
-                border: `1px solid ${isCurrent ? 'var(--accent-lab)' : 'var(--border-subtle)'}`,
-                borderRadius: 'var(--radius-md)',
+                padding: '14px 16px',
+                borderColor: isCurrent ? 'rgba(45, 212, 255, 0.5)' : 'var(--border-subtle)',
                 gap: 12,
+                flexWrap: 'wrap',
               }}
             >
-              <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ flex: 1, minWidth: 200 }}>
                 {renamingId === item.id ? (
                   <form
                     onSubmit={(e) => {
@@ -147,7 +168,7 @@ export function ProjectsScreen() {
                       if (isCurrent) renameProjectAction(renameText);
                       setRenamingId(null);
                     }}
-                    style={{ display: 'flex', gap: 6 }}
+                    style={{ display: 'flex', gap: 8 }}
                   >
                     <input
                       type="text"
@@ -155,29 +176,42 @@ export function ProjectsScreen() {
                       onChange={(e) => setRenameText(e.target.value)}
                       autoFocus
                     />
-                    <button type="submit">Save</button>
+                    <button type="submit" className="btn-pill btn-primary btn-compact">Save</button>
                   </form>
                 ) : (
                   <>
-                    <div style={{ fontWeight: 600 }}>
-                      {item.name} {isCurrent && <span style={{ color: 'var(--accent-lab)', fontSize: 11 }}>(Open)</span>}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 15 }}>
+                      <span>{item.name}</span>
+                      {isCurrent && (
+                        <span
+                          className="badge-chip"
+                          style={{
+                            background: 'var(--accent-lab-soft)',
+                            color: '#7ee7ff',
+                            borderColor: 'rgba(45,212,255,0.4)',
+                          }}
+                        >
+                          Open
+                        </span>
+                      )}
                     </div>
-                    <div className="mono" style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                    <div className="mono" style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 4 }}>
                       {item.assetCount} assets · Updated {new Date(item.updatedAt).toLocaleString()}
                     </div>
                   </>
                 )}
               </div>
 
-              <div style={{ display: 'flex', gap: 6 }}>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 {!isCurrent && (
-                  <button type="button" onClick={() => void openProjectById(item.id)}>
+                  <button type="button" className="btn-pill btn-compact btn-cyan" onClick={() => void openProjectById(item.id)}>
                     Open
                   </button>
                 )}
                 {isCurrent && (
                   <button
                     type="button"
+                    className="btn-pill btn-compact"
                     onClick={() => {
                       setRenamingId(item.id);
                       setRenameText(item.name);
@@ -188,13 +222,14 @@ export function ProjectsScreen() {
                 )}
                 <button
                   type="button"
+                  className="btn-pill btn-compact"
                   disabled={zipBusy}
                   data-testid={`export-project-zip-btn-${item.id}`}
                   onClick={() => void handleExportZip(item.id)}
                 >
                   Export ZIP
                 </button>
-                <button type="button" onClick={() => setConfirmDeleteId(item.id)}>
+                <button type="button" className="btn-pill btn-compact btn-danger" onClick={() => setConfirmDeleteId(item.id)}>
                   Delete
                 </button>
               </div>
@@ -206,18 +241,20 @@ export function ProjectsScreen() {
       <Dialog.Root open={confirmDeleteId !== null} onOpenChange={(o) => !o && setConfirmDeleteId(null)}>
         <Dialog.Portal>
           <Dialog.Overlay className="dialog-overlay" />
-          <Dialog.Content className="dialog-content" style={{ width: 380 }}>
-            <Dialog.Title style={{ margin: '0 0 10px', fontSize: 16 }}>Delete project?</Dialog.Title>
-            <p style={{ color: 'var(--text-secondary)', margin: '0 0 16px' }}>
+          <Dialog.Content className="dialog-content" style={{ width: 390 }}>
+            <Dialog.Title style={{ margin: '0 0 10px', fontSize: 17, fontFamily: 'var(--font-display)' }}>
+              Delete project?
+            </Dialog.Title>
+            <p style={{ color: 'var(--text-secondary)', margin: '0 0 18px' }}>
               This permanently removes the project and its audio assets from browser storage.
             </p>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button type="button" onClick={() => setConfirmDeleteId(null)}>
+              <button type="button" className="btn-pill" onClick={() => setConfirmDeleteId(null)}>
                 Cancel
               </button>
               <button
                 type="button"
-                style={{ borderColor: 'var(--status-err)', color: 'var(--status-err)' }}
+                className="btn-pill btn-danger"
                 onClick={async () => {
                   const id = confirmDeleteId;
                   setConfirmDeleteId(null);

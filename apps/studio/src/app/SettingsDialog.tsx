@@ -144,11 +144,11 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
             </div>
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 18 }}>
             <Dialog.Close asChild>
-              <button type="button">Cancel</button>
+              <button type="button" className="btn-pill">Cancel</button>
             </Dialog.Close>
-            <button type="button" onClick={handleSave} style={{ borderColor: 'var(--accent-lab)' }}>
+            <button type="button" className="btn-pill btn-primary" onClick={handleSave}>
               Save
             </button>
           </div>

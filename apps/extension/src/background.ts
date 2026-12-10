@@ -84,16 +84,31 @@ export function isUnsupportedPageUrl(url?: string): string | null {
 }
 
 function getPrimaryStudioUrl(): string {
-  const manifest = chrome.runtime.getManifest();
-  const hostPattern = manifest.host_permissions?.[0] ?? 'http://localhost:5173/*';
-  return hostPattern.replace(/\*$/, '');
+  return chrome.runtime.getURL('studio.html');
 }
 
 async function findStudioTab(): Promise<chrome.tabs.Tab | undefined> {
-  const manifest = chrome.runtime.getManifest();
-  const patterns = manifest.host_permissions ?? ['http://localhost:5173/*'];
-  const tabs = await chrome.tabs.query({ url: patterns });
-  return tabs[0];
+  // Prefer any tab already holding a live Studio bridge connection (dev server or bundled extension page).
+  const candidateIds = [
+    ...(state.studioTabId !== undefined ? [state.studioTabId] : []),
+    ...studioPorts.keys(),
+  ];
+  for (const tabId of candidateIds) {
+    if (!studioPorts.has(tabId)) continue;
+    try {
+      const tab = await chrome.tabs.get(tabId);
+      if (tab?.id !== undefined) return tab;
+    } catch {
+      studioPorts.delete(tabId);
+    }
+  }
+
+  // Next reuse an already-open bundled extension Studio tab.
+  const bundledUrlPattern = `${chrome.runtime.getURL('studio.html')}*`;
+  const bundledTabs = await chrome.tabs.query({ url: [bundledUrlPattern] });
+  if (bundledTabs[0]) return bundledTabs[0];
+
+  return undefined;
 }
 
 function postToStudio(tabId: number, env: Envelope): boolean {
@@ -354,6 +369,9 @@ chrome.runtime.onConnect.addListener((port) => {
           const existing = await findStudioTab();
           if (existing?.id !== undefined) {
             await chrome.tabs.update(existing.id, { active: true });
+            if (existing.windowId !== undefined) {
+              await chrome.windows.update(existing.windowId, { focused: true });
+            }
           } else {
             await chrome.tabs.create({ url: getPrimaryStudioUrl(), active: true });
           }

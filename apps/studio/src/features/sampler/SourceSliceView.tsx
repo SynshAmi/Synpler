@@ -94,10 +94,10 @@ export function SourceSliceView({
 
     const ws = WaveSurfer.create({
       container,
-      height: 110,
-      waveColor: '#f5a524',
-      progressColor: '#fbbf58',
-      cursorColor: '#e9edf5',
+      height: 116,
+      waveColor: '#2dd4ff',
+      progressColor: '#ff5634',
+      cursorColor: '#ffffff',
       minPxPerSec: zoomPxPerSec,
       fillParent: true,
       interact: true,
@@ -239,14 +239,12 @@ export function SourceSliceView({
           setSamplerSourceAction(aid);
         }
       }}
+      className="studio-card"
       style={{
-        background: 'var(--bg-1)',
-        border: '1px solid var(--border-subtle)',
-        borderRadius: 'var(--radius-md)',
-        padding: 12,
+        padding: 16,
         display: 'flex',
         flexDirection: 'column',
-        gap: 10,
+        gap: 12,
       }}
     >
       <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>

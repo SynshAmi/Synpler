@@ -93,14 +93,12 @@ export function PatternPanel() {
   return (
     <div
       data-testid="sampler-pattern-panel"
+      className="studio-card"
       style={{
-        background: 'var(--bg-1)',
-        border: '1px solid var(--border-subtle)',
-        borderRadius: 'var(--radius-md)',
-        padding: 12,
+        padding: 16,
         display: 'flex',
         flexDirection: 'column',
-        gap: 10,
+        gap: 12,
       }}
     >
       {/* Pattern Header & CRUD */}

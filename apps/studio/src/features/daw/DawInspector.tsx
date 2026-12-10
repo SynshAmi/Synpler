@@ -64,11 +64,9 @@ export function DawInspector() {
     >
       {/* Selected Clip Controls */}
       <div
+        className="studio-card"
         style={{
-          background: 'var(--bg-1)',
-          border: '1px solid var(--border-subtle)',
-          borderRadius: 'var(--radius-md)',
-          padding: 12,
+          padding: 14,
           display: 'flex',
           flexDirection: 'column',
           gap: 8,
@@ -214,11 +212,9 @@ export function DawInspector() {
       {/* Track FX Chain */}
       <div
         data-testid="daw-fx-panel"
+        className="studio-card"
         style={{
-          background: 'var(--bg-1)',
-          border: '1px solid var(--border-subtle)',
-          borderRadius: 'var(--radius-md)',
-          padding: 12,
+          padding: 14,
           display: 'flex',
           flexDirection: 'column',
           gap: 8,
@@ -541,11 +537,9 @@ export function DawInspector() {
       {/* Master Bus & Safety Meter */}
       <div
         data-testid="daw-master-panel"
+        className="studio-card"
         style={{
-          background: 'var(--bg-1)',
-          border: '1px solid var(--border-subtle)',
-          borderRadius: 'var(--radius-md)',
-          padding: 12,
+          padding: 14,
           display: 'flex',
           flexDirection: 'column',
           gap: 10,

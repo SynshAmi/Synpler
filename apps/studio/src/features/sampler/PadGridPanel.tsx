@@ -20,6 +20,13 @@ export const PAD_KEY_LABELS = [
   'Z', 'X', 'C', 'V',
 ] as const;
 
+const PAD_ROW_ACCENTS = [
+  { hex: '#ff5634', bg: 'rgba(255, 86, 52, 0.14)', border: 'rgba(255, 86, 52, 0.45)', glow: 'rgba(255, 86, 52, 0.34)' },
+  { hex: '#2dd4ff', bg: 'rgba(45, 212, 255, 0.12)', border: 'rgba(45, 212, 255, 0.42)', glow: 'rgba(45, 212, 255, 0.32)' },
+  { hex: '#b76dff', bg: 'rgba(183, 109, 255, 0.13)', border: 'rgba(183, 109, 255, 0.42)', glow: 'rgba(183, 109, 255, 0.32)' },
+  { hex: '#22c55e', bg: 'rgba(34, 197, 94, 0.12)', border: 'rgba(34, 197, 94, 0.42)', glow: 'rgba(34, 197, 94, 0.3)' },
+] as const;
+
 interface PadGridPanelProps {
   activeBank: PadBank;
   selectedPadId: PadId;
@@ -43,49 +50,49 @@ export function PadGridPanel({
   return (
     <div
       data-testid="sampler-pad-grid-panel"
+      className="studio-card"
       style={{
-        background: 'var(--bg-1)',
-        border: '1px solid var(--border-subtle)',
-        borderRadius: 'var(--radius-md)',
-        padding: 12,
+        padding: 16,
         display: 'flex',
         flexDirection: 'column',
-        gap: 10,
+        gap: 12,
       }}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
-        <div style={{ display: 'flex', gap: 4 }}>
-          {PAD_BANKS.map((bank) => (
-            <button
-              key={bank}
-              type="button"
-              data-testid={`sampler-bank-btn-${bank}`}
-              onClick={() => onSelectBank(bank)}
-              style={{
-                borderColor: activeBank === bank ? 'var(--accent-sampler)' : undefined,
-                color: activeBank === bank ? 'var(--accent-sampler)' : undefined,
-                fontWeight: activeBank === bank ? 700 : 400,
-              }}
-            >
-              Bank {bank}
-            </button>
-          ))}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <strong style={{ fontFamily: 'var(--font-display)', fontSize: 15 }}>Pad Matrix</strong>
+          <div style={{ display: 'flex', gap: 4 }}>
+            {PAD_BANKS.map((bank) => (
+              <button
+                key={bank}
+                type="button"
+                className={activeBank === bank ? 'btn-pill btn-compact btn-primary' : 'btn-pill btn-compact'}
+                data-testid={`sampler-bank-btn-${bank}`}
+                onClick={() => onSelectBank(bank)}
+                style={{ padding: '4px 11px', fontSize: 12 }}
+              >
+                Bank {bank}
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div style={{ display: 'flex', gap: 6 }}>
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
           <button
             type="button"
+            className="btn-pill btn-compact"
             data-testid="sampler-shuffle-bank-btn"
             onClick={() => shuffleBankPadsAction(activeBank)}
-            style={{ fontSize: 11, padding: '3px 8px' }}
+            style={{ fontSize: 11, padding: '4px 10px' }}
           >
             Shuffle bank
           </button>
           <button
             type="button"
+            className="btn-pill btn-compact"
             data-testid="sampler-export-bank-btn"
             onClick={() => void exportBankZip(activeBank)}
-            style={{ fontSize: 11, padding: '3px 8px' }}
+            style={{ fontSize: 11, padding: '4px 10px' }}
           >
             Export Bank ZIP
           </button>
@@ -97,7 +104,7 @@ export function PadGridPanel({
         style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(4, minmax(84px, 1fr))',
-          gap: 8,
+          gap: 10,
         }}
       >
         {bankPadIds.map((padId, idx) => {
@@ -105,6 +112,7 @@ export function PadGridPanel({
           const isSelected = selectedPadId === padId;
           const isSounding = soundingPads.has(padId);
           const hasAudio = Boolean(pad.region || pad.random);
+          const accent = PAD_ROW_ACCENTS[Math.floor(idx / 4) % PAD_ROW_ACCENTS.length]!;
           const labelText =
             pad.name || (pad.region ? assets[pad.region.assetId]?.name : undefined) || 'Empty';
 
@@ -153,51 +161,80 @@ export function PadGridPanel({
                 }
               }}
               style={{
-                height: 76,
+                height: 88,
                 display: 'flex',
                 flexDirection: 'column',
                 justifyContent: 'space-between',
                 alignItems: 'flex-start',
-                padding: 8,
+                padding: '9px 10px',
                 background: isSounding
-                  ? 'rgba(245, 165, 36, 0.36)'
+                  ? accent.hex
                   : hasAudio
-                    ? 'var(--bg-2)'
+                    ? accent.bg
                     : 'var(--bg-0)',
-                border: `2px solid ${
+                border: `1.5px solid ${
                   isSounding
-                    ? '#ffd17a'
+                    ? '#ffffff'
                     : isSelected
-                      ? 'var(--accent-sampler)'
-                      : 'var(--border-subtle)'
+                      ? accent.hex
+                      : hasAudio
+                        ? accent.border
+                        : 'var(--border-subtle)'
                 }`,
-                borderRadius: 'var(--radius-sm)',
+                borderRadius: 'var(--radius-md)',
+                boxShadow: isSounding
+                  ? `0 0 22px ${accent.glow}, inset 0 1px 0 rgba(255,255,255,0.45)`
+                  : isSelected
+                    ? `0 0 0 2px ${accent.glow}, inset 0 1px 0 rgba(255,255,255,0.1)`
+                    : 'inset 0 1px 0 rgba(255,255,255,0.05)',
+                color: isSounding ? '#ffffff' : undefined,
                 textAlign: 'left',
               }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', fontSize: 10, color: 'var(--text-secondary)' }}>
-                <span className="mono">{padId}</span>
-                <span className="mono" style={{ color: 'var(--accent-sampler)' }}>
-                  {PAD_KEY_LABELS[idx]}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', fontSize: 10 }}>
+                <span className="mono" style={{ fontWeight: 700, color: isSounding ? '#ffffff' : accent.hex }}>
+                  {padId}
+                </span>
+                <span
+                  className="mono"
+                  style={{
+                    fontSize: 9,
+                    padding: '1px 6px',
+                    borderRadius: 9999,
+                    background: isSounding ? 'rgba(0,0,0,0.28)' : 'rgba(11,14,21,0.55)',
+                    color: isSounding ? '#ffffff' : 'var(--text-secondary)',
+                  }}
+                >
+                  {pad.chokeGroup > 0 ? `MG${pad.chokeGroup}` : pad.mode}
+                  {pad.random ? ' · RND' : ''}
                 </span>
               </div>
               <div
                 style={{
-                  fontSize: 11,
+                  fontSize: 12,
                   fontWeight: 600,
                   width: '100%',
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
                   whiteSpace: 'nowrap',
-                  color: hasAudio ? 'var(--text-primary)' : 'var(--text-muted)',
+                  color: isSounding ? '#ffffff' : hasAudio ? 'var(--text-primary)' : 'var(--text-muted)',
                 }}
               >
                 {labelText}
               </div>
-              <div className="mono" style={{ fontSize: 9, color: 'var(--text-secondary)' }}>
-                {pad.mode}
-                {pad.chokeGroup > 0 ? ` · C${pad.chokeGroup}` : ''}
-                {pad.random ? ' · RND' : ''}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
+                <span
+                  className="status-dot"
+                  style={{
+                    width: 6,
+                    height: 6,
+                    background: hasAudio ? accent.hex : 'var(--text-muted)',
+                    boxShadow: hasAudio ? `0 0 6px ${accent.hex}` : undefined,
+                  }}
+                />
+                <span className="mono" style={{ fontSize: 10, color: isSounding ? '#ffffff' : 'var(--text-secondary)' }}>
+                  [{PAD_KEY_LABELS[idx]}]
+                </span>
               </div>
             </button>
           );

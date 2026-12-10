@@ -57,14 +57,12 @@ export function AnalysisPanel({ asset }: AnalysisPanelProps) {
   return (
     <div
       data-testid="lab-analysis-panel"
+      className="studio-card"
       style={{
-        background: 'var(--bg-1)',
-        border: '1px solid var(--border-subtle)',
-        borderRadius: 'var(--radius-md)',
-        padding: 14,
+        padding: 16,
         display: 'grid',
         gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
-        gap: 14,
+        gap: 16,
       }}
     >
       {/* File metadata + levels */}

@@ -43,21 +43,28 @@ export function PadEditorPanel({ padId }: PadEditorPanelProps) {
   return (
     <div
       data-testid="sampler-pad-editor"
+      className="studio-card"
       style={{
-        background: 'var(--bg-1)',
-        border: '1px solid var(--border-subtle)',
-        borderRadius: 'var(--radius-md)',
-        padding: 12,
+        padding: 16,
         display: 'flex',
         flexDirection: 'column',
-        gap: 10,
+        gap: 12,
       }}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <strong className="mono" style={{ color: 'var(--accent-sampler)' }}>
-            Pad {pad.id}
-          </strong>
+          <span
+            className="badge-chip mono"
+            style={{
+              padding: '4px 10px',
+              background: 'var(--accent-primary-soft)',
+              borderColor: 'rgba(255,86,52,0.45)',
+              color: '#ffb4a4',
+              fontSize: 12,
+            }}
+          >
+            PAD {pad.id}
+          </span>
           <input
             type="text"
             aria-label="Pad Name"
@@ -65,7 +72,7 @@ export function PadEditorPanel({ padId }: PadEditorPanelProps) {
             value={pad.name ?? ''}
             placeholder="Pad name..."
             onChange={(e) => updatePadAction(padId, { name: e.target.value }, 'Rename pad')}
-            style={{ width: 130 }}
+            style={{ width: 150 }}
           />
           {rendering && (
             <span data-testid="pad-variant-spinner" style={{ fontSize: 11, color: 'var(--status-warn)' }}>
@@ -77,23 +84,24 @@ export function PadEditorPanel({ padId }: PadEditorPanelProps) {
         <div style={{ display: 'flex', gap: 6 }}>
           <button
             type="button"
+            className="btn-pill btn-compact btn-primary"
             data-testid="pad-audition-btn"
             onPointerDown={() => void performPadDown(padId)}
             onPointerUp={() => performPadUp(padId)}
             onPointerCancel={() => performPadUp(padId)}
-            style={{ borderColor: 'var(--accent-sampler)' }}
           >
             Audition
           </button>
           <button
             type="button"
+            className="btn-pill btn-compact"
             data-testid="pad-export-wav-btn"
             disabled={!pad.region && !pad.random}
             onClick={() => void exportPadWav(padId)}
           >
             Export WAV
           </button>
-          <button type="button" onClick={() => clearPadAction(padId)}>
+          <button type="button" className="btn-pill btn-compact btn-danger" onClick={() => clearPadAction(padId)}>
             Clear
           </button>
         </div>

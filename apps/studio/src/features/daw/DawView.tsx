@@ -220,16 +220,14 @@ export function DawView() {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }} data-testid="daw-view">
       {/* Toolbar */}
       <div
+        className="studio-card"
         style={{
           display: 'flex',
           flexWrap: 'wrap',
           justifyContent: 'space-between',
           alignItems: 'center',
           gap: 8,
-          background: 'var(--bg-1)',
-          border: '1px solid var(--border-subtle)',
-          borderRadius: 'var(--radius-md)',
-          padding: '8px 12px',
+          padding: '10px 14px',
           fontSize: 12,
         }}
       >
@@ -376,7 +374,7 @@ export function DawView() {
             width: 245,
             flexShrink: 0,
             borderRight: '1px solid var(--border-subtle)',
-            background: 'var(--bg-1)',
+            background: 'var(--bg-2)',
           }}
         >
           <div
@@ -582,7 +580,7 @@ export function DawView() {
               style={{
                 height: 28,
                 borderBottom: '1px solid var(--border-subtle)',
-                background: 'var(--bg-1)',
+                background: 'var(--bg-2)',
                 position: 'relative',
                 cursor: 'pointer',
               }}

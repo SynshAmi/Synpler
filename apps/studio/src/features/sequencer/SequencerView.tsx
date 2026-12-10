@@ -147,16 +147,14 @@ export function SequencerView() {
     >
       {/* Top Toolbar */}
       <div
+        className="studio-card"
         style={{
           display: 'flex',
           flexWrap: 'wrap',
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: 10,
-          background: 'var(--bg-1)',
-          border: '1px solid var(--border-subtle)',
-          borderRadius: 'var(--radius-md)',
-          padding: '10px 12px',
+          padding: '12px 14px',
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -284,16 +282,14 @@ export function SequencerView() {
 
       {/* DAW & Export Bar */}
       <div
+        className="studio-card"
         style={{
           display: 'flex',
           flexWrap: 'wrap',
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: 10,
-          background: 'var(--bg-1)',
-          border: '1px solid var(--border-subtle)',
-          borderRadius: 'var(--radius-md)',
-          padding: '8px 12px',
+          padding: '10px 14px',
           fontSize: 12,
         }}
       >
@@ -350,15 +346,13 @@ export function SequencerView() {
 
       {/* Step Sequencer Grid */}
       <div
+        className="studio-card"
         style={{
-          background: 'var(--bg-1)',
-          border: '1px solid var(--border-subtle)',
-          borderRadius: 'var(--radius-md)',
-          padding: 10,
+          padding: 14,
           overflowX: 'auto',
           display: 'flex',
           flexDirection: 'column',
-          gap: 6,
+          gap: 8,
         }}
       >
         {/* Step numbers header */}

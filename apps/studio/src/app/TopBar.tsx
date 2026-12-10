@@ -1,11 +1,23 @@
 import * as Tooltip from '@radix-ui/react-tooltip';
 import { useRef, useState } from 'react';
-import { transportEngine } from '../audio/engine/transport.js';
 import { formatBeatPosition, formatTimeMs } from '../audio/dsp/time.js';
+import { transportEngine } from '../audio/engine/transport.js';
 import { renameProjectAction, setProjectBpmAction } from '../state/actions/project.js';
 import { MAX_BPM, MIN_BPM } from '../state/schema.js';
 import { useStudioStore } from '../state/store.js';
 import { retryAutosave } from '../storage/autosave.js';
+import {
+  FolderIcon,
+  LoopIcon,
+  PauseIcon,
+  PlayIcon,
+  RedoIcon,
+  SettingsIcon,
+  SidebarIcon,
+  StopIcon,
+  SynplerLogoMark,
+  UndoIcon,
+} from '../ui/Icons.js';
 import { JobsTray } from './JobsTray.js';
 
 interface TopBarProps {
@@ -43,19 +55,41 @@ export function TopBar({ onOpenSettings }: TopBarProps) {
 
   const undoLabel = undoStack[undoStack.length - 1]?.label;
   const redoLabel = redoStack[redoStack.length - 1]?.label;
+  const loopActive = ui.activeTab === 'lab' ? ui.labLoopSelection : ui.loopEnabled;
 
   return (
     <Tooltip.Provider delayDuration={300}>
       <header className="topbar">
+        {/* Left: Brand, Sidebar toggle & Project */}
         <div className="topbar-group">
           <button
             type="button"
+            className="btn-pill btn-compact"
             onClick={() => setUi({ sidebarOpen: !ui.sidebarOpen })}
             title="Toggle Library Sidebar"
+            style={{
+              background: ui.sidebarOpen ? 'var(--bg-4)' : undefined,
+              borderColor: ui.sidebarOpen ? 'rgba(255,255,255,0.14)' : undefined,
+            }}
           >
-            Library
+            <SidebarIcon size={14} />
+            <span>Library</span>
           </button>
-          <strong style={{ letterSpacing: 0.4, color: 'var(--accent-lab)' }}>SYNPLER</strong>
+
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '0 2px' }}>
+            <SynplerLogoMark size={28} />
+            <strong
+              style={{
+                fontFamily: 'var(--font-display)',
+                fontSize: 14,
+                fontWeight: 800,
+                letterSpacing: 0.4,
+                color: 'var(--text-primary)',
+              }}
+            >
+              SYNPLER
+            </strong>
+          </div>
 
           {editingName ? (
             <form
@@ -75,77 +109,100 @@ export function TopBar({ onOpenSettings }: TopBarProps) {
                 }}
                 autoFocus
                 data-testid="project-name-input"
-                style={{ width: 160 }}
+                style={{ width: 170, borderRadius: 'var(--radius-pill)', padding: '5px 12px' }}
               />
             </form>
           ) : (
             <button
               type="button"
+              className="btn-pill btn-compact"
               onClick={() => {
                 setNameDraft(projectName);
                 setEditingName(true);
               }}
               data-testid="project-name-btn"
               title="Click to rename project"
+              style={{
+                background: 'var(--bg-0)',
+                borderColor: 'var(--border-subtle)',
+                fontWeight: 600,
+              }}
             >
-              {projectName}
+              <span
+                className="status-dot"
+                style={{ background: 'var(--accent-lab)', boxShadow: '0 0 6px var(--accent-lab)' }}
+              />
+              <span>{projectName}</span>
             </button>
           )}
 
           <button
             type="button"
+            className="btn-pill btn-compact"
             onClick={() => setUi({ activeScreen: ui.activeScreen === 'projects' ? 'studio' : 'projects' })}
             data-testid="projects-screen-btn"
+            style={{
+              background: ui.activeScreen === 'projects' ? 'var(--accent-primary-soft)' : undefined,
+              borderColor: ui.activeScreen === 'projects' ? 'rgba(255,86,52,0.5)' : undefined,
+            }}
           >
-            Projects
+            <FolderIcon size={13} />
+            <span>Projects</span>
           </button>
         </div>
 
-        <div className="topbar-group">
+        {/* Center: Tactile Hardware Transport Cluster */}
+        <div className="transport-cluster">
           <button
             type="button"
+            className={ui.transportPlaying ? 'btn-pill btn-emerald' : 'btn-pill btn-primary'}
             data-testid="transport-play-btn"
             onClick={() =>
               ui.transportPlaying
                 ? transportEngine.pauseActiveTab()
                 : void transportEngine.playActiveTab()
             }
-            style={{
-              borderColor: ui.transportPlaying ? 'var(--accent-lab)' : undefined,
-              minWidth: 64,
-            }}
+            style={{ minWidth: 78, padding: '6px 14px' }}
           >
-            {ui.transportPlaying ? 'Pause' : 'Play'}
+            {ui.transportPlaying ? <PauseIcon size={13} /> : <PlayIcon size={13} />}
+            <span>{ui.transportPlaying ? 'Pause' : 'Play'}</span>
           </button>
+
           <button
             type="button"
+            className="btn-pill btn-compact"
             data-testid="transport-stop-btn"
             onClick={() => transportEngine.stopActiveTab()}
           >
-            Stop
+            <StopIcon size={11} />
+            <span>Stop</span>
           </button>
+
           <span
-            className="mono"
+            className="lcd-readout"
             data-testid="transport-pos"
-            style={{
-              padding: '4px 8px',
-              background: 'var(--bg-0)',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: 'var(--radius-sm)',
-              minWidth: 74,
-              textAlign: 'center',
-            }}
+            style={{ minWidth: 86, fontSize: 13 }}
           >
             {ui.activeTab === 'lab'
               ? formatTimeMs(ui.labPositionSec)
               : formatBeatPosition(ui.transportBeat)}
           </span>
 
-          <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-            <span style={{ color: 'var(--text-secondary)', fontSize: 11 }}>BPM</span>
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+              background: 'var(--bg-0)',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: 'var(--radius-pill)',
+              padding: '2px 4px 2px 10px',
+            }}
+          >
             <input
               type="number"
               className="mono"
+              aria-label="BPM"
               step={0.1}
               min={MIN_BPM}
               max={MAX_BPM}
@@ -168,22 +225,38 @@ export function TopBar({ onOpenSettings }: TopBarProps) {
                   (e.target as HTMLInputElement).blur();
                 }
               }}
-              style={{ width: 68 }}
+              style={{
+                width: 60,
+                padding: '3px 4px',
+                border: 'none',
+                background: 'transparent',
+                boxShadow: 'none',
+                fontWeight: 600,
+                textAlign: 'right',
+              }}
             />
-          </label>
+            <span style={{ color: 'var(--text-muted)', fontSize: 11, fontWeight: 600 }}>BPM</span>
+            <button
+              type="button"
+              className="btn-pill btn-compact"
+              onClick={handleTapTempo}
+              style={{ padding: '3px 9px', fontSize: 11 }}
+            >
+              Tap
+            </button>
+          </div>
 
-          <button type="button" onClick={handleTapTempo}>
-            Tap
-          </button>
           <button
             type="button"
+            className={ui.metronomeEnabled ? 'btn-pill btn-compact btn-cyan' : 'btn-pill btn-compact'}
             onClick={() => setUi({ metronomeEnabled: !ui.metronomeEnabled })}
-            style={{ borderColor: ui.metronomeEnabled ? 'var(--accent-lab)' : undefined }}
           >
             Metronome
           </button>
+
           <button
             type="button"
+            className={loopActive ? 'btn-pill btn-compact btn-cyan' : 'btn-pill btn-compact'}
             onClick={() => {
               if (ui.activeTab === 'lab') {
                 setUi({ labLoopSelection: !ui.labLoopSelection });
@@ -192,54 +265,73 @@ export function TopBar({ onOpenSettings }: TopBarProps) {
                 setUi({ loopEnabled: !ui.loopEnabled });
               }
             }}
-            style={{
-              borderColor:
-                (ui.activeTab === 'lab' ? ui.labLoopSelection : ui.loopEnabled)
-                  ? 'var(--accent-lab)'
-                  : undefined,
-            }}
           >
-            Loop
+            <LoopIcon size={12} />
+            <span>Loop</span>
           </button>
         </div>
 
+        {/* Right: Undo/Redo, Save status, Jobs, Bridge Health, Settings */}
         <div className="topbar-group">
-          <Tooltip.Root>
-            <Tooltip.Trigger asChild>
-              <button type="button" disabled={!undoLabel} onClick={() => undo()} data-testid="undo-btn">
-                Undo
-              </button>
-            </Tooltip.Trigger>
-            <Tooltip.Portal>
-              <Tooltip.Content className="tooltip-content" sideOffset={5}>
-                {undoLabel ? `Undo: ${undoLabel}` : 'Nothing to undo'}
-              </Tooltip.Content>
-            </Tooltip.Portal>
-          </Tooltip.Root>
+          <div style={{ display: 'inline-flex', gap: 4 }}>
+            <Tooltip.Root>
+              <Tooltip.Trigger asChild>
+                <button
+                  type="button"
+                  className="btn-pill btn-compact"
+                  disabled={!undoLabel}
+                  onClick={() => undo()}
+                  data-testid="undo-btn"
+                >
+                  <UndoIcon size={13} />
+                  <span>Undo</span>
+                </button>
+              </Tooltip.Trigger>
+              <Tooltip.Portal>
+                <Tooltip.Content className="tooltip-content" sideOffset={5}>
+                  {undoLabel ? `Undo: ${undoLabel}` : 'Nothing to undo'}
+                </Tooltip.Content>
+              </Tooltip.Portal>
+            </Tooltip.Root>
 
-          <Tooltip.Root>
-            <Tooltip.Trigger asChild>
-              <button type="button" disabled={!redoLabel} onClick={() => redo()} data-testid="redo-btn">
-                Redo
-              </button>
-            </Tooltip.Trigger>
-            <Tooltip.Portal>
-              <Tooltip.Content className="tooltip-content" sideOffset={5}>
-                {redoLabel ? `Redo: ${redoLabel}` : 'Nothing to redo'}
-              </Tooltip.Content>
-            </Tooltip.Portal>
-          </Tooltip.Root>
+            <Tooltip.Root>
+              <Tooltip.Trigger asChild>
+                <button
+                  type="button"
+                  className="btn-pill btn-compact"
+                  disabled={!redoLabel}
+                  onClick={() => redo()}
+                  data-testid="redo-btn"
+                >
+                  <RedoIcon size={13} />
+                  <span>Redo</span>
+                </button>
+              </Tooltip.Trigger>
+              <Tooltip.Portal>
+                <Tooltip.Content className="tooltip-content" sideOffset={5}>
+                  {redoLabel ? `Redo: ${redoLabel}` : 'Nothing to redo'}
+                </Tooltip.Content>
+              </Tooltip.Portal>
+            </Tooltip.Root>
+          </div>
 
           <span
             data-testid="save-status"
+            className="badge-chip"
             style={{
-              fontSize: 12,
+              padding: '4px 10px',
               color:
                 ui.saveStatus === 'failed'
-                  ? 'var(--status-err)'
+                  ? '#fca5a5'
                   : ui.saveStatus === 'saving'
-                    ? 'var(--status-warn)'
+                    ? '#fbbf24'
                     : 'var(--text-secondary)',
+              borderColor:
+                ui.saveStatus === 'failed'
+                  ? 'rgba(239,68,68,0.4)'
+                  : ui.saveStatus === 'saving'
+                    ? 'rgba(245,158,11,0.4)'
+                    : undefined,
             }}
           >
             {ui.saveStatus === 'saving'
@@ -249,24 +341,56 @@ export function TopBar({ onOpenSettings }: TopBarProps) {
                 : 'Saved'}
           </span>
           {ui.saveStatus === 'failed' && (
-            <button type="button" onClick={() => void retryAutosave()}>
+            <button type="button" className="btn-pill btn-compact btn-danger" onClick={() => void retryAutosave()}>
               Retry
             </button>
           )}
 
           <JobsTray />
 
-          <span title={ui.extConnected ? 'Extension connected' : 'Extension not detected'} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, color: 'var(--text-secondary)' }}>
-            <span className="status-dot" style={{ background: ui.extConnected ? 'var(--status-ok)' : 'var(--text-muted)' }} />
+          <span
+            title={ui.extConnected ? 'Extension connected' : 'Extension not detected'}
+            className="badge-chip"
+            style={{
+              padding: '4px 9px',
+              background: ui.extConnected ? 'rgba(34,197,94,0.12)' : undefined,
+              borderColor: ui.extConnected ? 'rgba(34,197,94,0.35)' : undefined,
+              color: ui.extConnected ? '#86efac' : 'var(--text-secondary)',
+            }}
+          >
+            <span
+              className="status-dot"
+              style={{
+                background: ui.extConnected ? 'var(--status-ok)' : 'var(--text-muted)',
+                boxShadow: ui.extConnected ? '0 0 6px var(--status-ok)' : undefined,
+              }}
+            />
             {ui.captureSessionState !== 'idle' ? ui.captureSessionState : 'Ext'}
           </span>
-          <span title={ui.mlOnline ? 'ML service online' : 'ML service offline'} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, color: 'var(--text-secondary)' }}>
-            <span className="status-dot" style={{ background: ui.mlOnline ? 'var(--status-ok)' : 'var(--text-muted)' }} />
+
+          <span
+            title={ui.mlOnline ? 'ML service online' : 'ML service offline'}
+            className="badge-chip"
+            style={{
+              padding: '4px 9px',
+              background: ui.mlOnline ? 'rgba(183,109,255,0.12)' : undefined,
+              borderColor: ui.mlOnline ? 'rgba(183,109,255,0.35)' : undefined,
+              color: ui.mlOnline ? '#ddb7ff' : 'var(--text-secondary)',
+            }}
+          >
+            <span
+              className="status-dot"
+              style={{
+                background: ui.mlOnline ? 'var(--accent-sequencer)' : 'var(--text-muted)',
+                boxShadow: ui.mlOnline ? '0 0 6px var(--accent-sequencer)' : undefined,
+              }}
+            />
             ML
           </span>
 
-          <button type="button" onClick={onOpenSettings} data-testid="settings-btn">
-            Settings
+          <button type="button" className="btn-pill btn-compact" onClick={onOpenSettings} data-testid="settings-btn">
+            <SettingsIcon size={13} />
+            <span>Settings</span>
           </button>
         </div>
       </header>

@@ -1,28 +1,54 @@
 :root {
-  --bg-0: #0b0d12;
-  --bg-1: #12151e;
-  --bg-2: #191d28;
-  --bg-3: #222736;
-  --border-subtle: #2a3040;
-  --border-strong: #3b4358;
-  --text-primary: #eef1f7;
-  --text-secondary: #9aa3b8;
-  --text-muted: #667085;
+  /* Core obsidian & elevated charcoal surfaces */
+  --bg-0: #0b0e15;
+  --bg-1: #10131a;
+  --bg-2: #171a22;
+  --bg-3: #1d2027;
+  --bg-4: #252832;
+  --bg-5: #2f333f;
 
-  --accent-lab: #38bdf8;
-  --accent-sampler: #f97316;
-  --accent-sequencer: #a855f7;
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+
+  /* Brand & creative module accents (Stitch / BandLab-inspired) */
+  --accent-primary: #ff5634;
+  --accent-primary-hover: #ff6c4d;
+  --accent-primary-soft: rgba(255, 86, 52, 0.15);
+
+  --accent-lab: #2dd4ff;
+  --accent-lab-soft: rgba(45, 212, 255, 0.14);
+
+  --accent-sampler: #ff5634;
+  --accent-sampler-soft: rgba(255, 86, 52, 0.15);
+
+  --accent-sequencer: #b76dff;
+  --accent-sequencer-soft: rgba(183, 109, 255, 0.15);
+
   --accent-midi: #22c55e;
-  --accent-daw: #eab308;
+  --accent-midi-soft: rgba(34, 197, 94, 0.14);
+
+  --accent-daw: #f59e0b;
+  --accent-daw-soft: rgba(245, 158, 11, 0.15);
 
   --status-ok: #22c55e;
   --status-warn: #f59e0b;
   --status-err: #ef4444;
 
-  --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-display: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
 
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --radius-pill: 9999px;
+
+  --shadow-card: 0 8px 24px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --shadow-dialog: 0 24px 60px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --highlight-inset: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
