@@ -374,5 +374,6 @@ export function installTestHooks(): void {
       midiTransport.stop();
     },
     getBufferCacheStats: () => bufferCache.getStats(),
+    getLiveTrackAudibilitySnapshot: () => transportEngine.getLiveTrackAudibilitySnapshot(),
   };
 }

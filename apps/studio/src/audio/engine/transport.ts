@@ -1,10 +1,16 @@
-import type { Asset } from '../../state/schema.js';
+import type { Asset, Project } from '../../state/schema.js';
 import { useStudioStore } from '../../state/store.js';
 import { loadSettings } from '../../storage/settings.js';
-import { beatsToSec, secToBeats } from '../dsp/time.js';
+import { beatsToSec, dbToGain, secToBeats } from '../dsp/time.js';
 import { bufferCache, buildBufferLookupForProject } from './buffer-cache.js';
 import { ensureAudioContextRunning, getAudioContext, getToneContext } from './context.js';
-import { buildDawGraph, scheduleDaw, type DawGraph, type ScheduledSourceHandle } from './graph.js';
+import {
+  buildDawGraph,
+  isTrackAudible,
+  scheduleDaw,
+  type DawGraph,
+  type ScheduledSourceHandle,
+} from './graph.js';
 import { LabPlayer } from './lab-player.js';
 import { createMasterChain, type MasterChainNodes } from './master.js';
 import { triggerMetronomeClick } from './metronome.js';
@@ -22,6 +28,7 @@ class TransportEngine {
   private labPlayer = new LabPlayer();
 
   private dawGraph: DawGraph | null = null;
+  private storeUnsub: (() => void) | null = null;
   private activeHandles: ScheduledSourceHandle[] = [];
   private schedulerTimer: ReturnType<typeof setInterval> | null = null;
   private rafId: number | null = null;
@@ -186,6 +193,12 @@ class TransportEngine {
     const store = useStudioStore.getState();
     const { project, ui } = store;
 
+    if (this.labPlayer.isPlaying()) this.labPlayer.pause();
+    if (samplerTransport.isPlaying()) samplerTransport.stop();
+    if (sequencerTransport.isPlaying()) sequencerTransport.stop();
+    if (midiTransport.isPlaying()) midiTransport.stop();
+    this.stopPreview();
+
     const ctx = await ensureAudioContextRunning();
     const out = await this.ensureTapNode(ctx);
 
@@ -205,6 +218,11 @@ class TransportEngine {
     this.cleanupDawGraph();
     this.dawGraph = buildDawGraph(ctx, getToneContext(), project, out, {
       withLiveBuses: true,
+    });
+    this.storeUnsub = useStudioStore.subscribe((state, prev) => {
+      if (state.project !== prev.project) {
+        this.syncLiveMix(state.project);
+      }
     });
 
     this.flushTapStart();
@@ -299,6 +317,48 @@ class TransportEngine {
     }
   }
 
+  syncLiveMix(project: Project): void {
+    if (!this.dawGraph || !this.isPlaying) return;
+    const ctx = this.dawGraph.rawCtx;
+    const now = ctx.currentTime;
+    const trackList = project.daw.trackOrder
+      .map((id) => project.daw.tracks[id])
+      .filter((t): t is NonNullable<typeof t> => Boolean(t));
+    const anySolo = trackList.some((t) => t.solo);
+
+    this.dawGraph.master.masterGain.gain.setTargetAtTime(dbToGain(project.daw.masterGainDb), now, 0.005);
+
+    for (const [trackId, tNodes] of this.dawGraph.tracks.entries()) {
+      const track = project.daw.tracks[trackId];
+      if (!track) {
+        tNodes.muteGate.gain.cancelScheduledValues(now);
+        tNodes.muteGate.gain.setTargetAtTime(0, now, 0.005);
+        continue;
+      }
+      const targetMute = isTrackAudible(track, anySolo) ? 1 : 0;
+      tNodes.muteGate.gain.cancelScheduledValues(now);
+      tNodes.muteGate.gain.setValueAtTime(targetMute, now);
+
+      const hasGainAuto = track.automation.some((a) => a.param === 'gain' && a.points.length > 0);
+      if (!hasGainAuto) {
+        tNodes.trackGain.gain.setTargetAtTime(dbToGain(track.gainDb), now, 0.005);
+      }
+      const hasPanAuto = track.automation.some((a) => a.param === 'pan' && a.points.length > 0);
+      if (!hasPanAuto) {
+        tNodes.panner.pan.setTargetAtTime(track.pan, now, 0.005);
+      }
+    }
+  }
+
+  getLiveTrackAudibilitySnapshot(): Record<string, number> {
+    const out: Record<string, number> = {};
+    if (!this.dawGraph) return out;
+    for (const [trackId, tNodes] of this.dawGraph.tracks.entries()) {
+      out[trackId] = tNodes.muteGate.gain.value;
+    }
+    return out;
+  }
+
   pause(): void {
     if (!this.isPlaying) return;
     const ctx = getAudioContext();
@@ -310,6 +370,24 @@ class TransportEngine {
     this.stopTimersAndVoices();
     this.isPlaying = false;
     useStudioStore.getState().setUi({ transportPlaying: false, transportBeat: beat });
+  }
+
+  pauseAny(): void {
+    if (this.isPlaying) {
+      this.pause();
+    }
+    if (this.labPlayer.isPlaying()) {
+      this.pauseLab();
+    }
+    if (samplerTransport.isPlaying()) {
+      samplerTransport.stop();
+    }
+    if (sequencerTransport.isPlaying()) {
+      sequencerTransport.stop();
+    }
+    if (midiTransport.isPlaying()) {
+      midiTransport.stop();
+    }
   }
 
   stop(): void {
@@ -510,6 +588,10 @@ class TransportEngine {
   }
 
   private cleanupDawGraph(): void {
+    if (this.storeUnsub) {
+      this.storeUnsub();
+      this.storeUnsub = null;
+    }
     if (this.dawGraph) {
       this.dawGraph.dispose();
       this.dawGraph = null;

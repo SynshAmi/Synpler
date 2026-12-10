@@ -146,3 +146,19 @@ export async function removeOpfsEntry(segments: string[], name: string, recursiv
     // Ignore missing entry
   }
 }
+
+export async function copyProjectOpfsAssets(
+  fromProjectId: string,
+  toProjectId: string,
+  assets: Record<string, { id: string; file: { name: string } }>,
+): Promise<void> {
+  for (const asset of Object.values(assets)) {
+    const ext = getAssetExtension(asset.file.name);
+    const bytes = await readAssetBytes(fromProjectId, asset.id, ext);
+    await writeAssetBytes(toProjectId, asset.id, ext, bytes);
+    const peaks = await readPeaksBytes(fromProjectId, asset.id);
+    if (peaks) {
+      await writePeaksBytes(toProjectId, asset.id, peaks);
+    }
+  }
+}

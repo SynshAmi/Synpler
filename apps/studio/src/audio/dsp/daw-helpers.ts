@@ -18,6 +18,35 @@ export function snapDawBeat(beat: number, snap: DawSnapGrid): number {
   return Math.round((Math.round(safe / step) * step) * 1000) / 1000;
 }
 
+export function computeDawLoopSelection(params: {
+  anchorBeatRaw: number;
+  currentBeatRaw: number;
+  snap: DawSnapGrid;
+  loopSnapEnabled: boolean;
+}): { startBeat: number; endBeat: number } {
+  const { anchorBeatRaw, currentBeatRaw, snap, loopSnapEnabled } = params;
+  if (!loopSnapEnabled) {
+    const a = snapDawBeat(anchorBeatRaw, 'off');
+    const c = snapDawBeat(currentBeatRaw, 'off');
+    const startBeat = Math.min(a, c);
+    const rawEnd = Math.max(a, c);
+    return {
+      startBeat,
+      endBeat: rawEnd - startBeat < 0.25 ? Math.round((startBeat + 0.25) * 1000) / 1000 : rawEnd,
+    };
+  }
+  const effectiveSnap: Exclude<DawSnapGrid, 'off'> = snap === 'off' ? 'beat' : snap;
+  const step = SNAP_STEPS[effectiveSnap];
+  const a = snapDawBeat(anchorBeatRaw, effectiveSnap);
+  const c = snapDawBeat(currentBeatRaw, effectiveSnap);
+  const startBeat = Math.min(a, c);
+  const endBeat = Math.max(a, c);
+  return {
+    startBeat,
+    endBeat: endBeat <= startBeat ? Math.round((startBeat + step) * 1000) / 1000 : endBeat,
+  };
+}
+
 export function computeSnappedClipTrimLeft(params: {
   origStartBeat: number;
   origSourceStartSec: number;

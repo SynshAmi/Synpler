@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { shouldIgnoreStudioShortcut } from '../../app/shortcuts.js';
 import { onSamplerSoundingChange } from '../../audio/engine/sampler-engine.js';
+import { setSamplerSourceAction } from '../../state/actions/lab.js';
 import { setTrackSamplerSourceAction } from '../../state/actions/project.js';
 import { setSamplerPlaybackModeAction } from '../../state/actions/sampler.js';
 import { PAD_BANKS, type PadId, type Track } from '../../state/schema.js';
@@ -110,7 +111,26 @@ export function SamplerView({ trackContext }: SamplerViewProps = {}) {
   }, [setUi]);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }} data-testid="sampler-view">
+    <div
+      style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
+      data-testid="sampler-view"
+      onDragOver={(e) => {
+        if (
+          e.dataTransfer.types.includes('application/x-synpler-clip') ||
+          e.dataTransfer.types.includes('application/x-synpler-asset')
+        ) {
+          e.preventDefault();
+        }
+      }}
+      onDrop={(e) => {
+        if (e.defaultPrevented) return;
+        const aid = e.dataTransfer.getData('application/x-synpler-asset');
+        if (aid) {
+          e.preventDefault();
+          setSamplerSourceAction(aid);
+        }
+      }}
+    >
       <SourceSliceView
         projectId={project.id}
         sourceAsset={sourceAsset}

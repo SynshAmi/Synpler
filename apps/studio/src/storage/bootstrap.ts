@@ -1,3 +1,4 @@
+import { nanoid } from 'nanoid';
 import { createDefaultProject, type Project } from '../state/schema.js';
 import { useStudioStore } from '../state/store.js';
 import { enqueueSave, flushAutosave, initAutosave } from './autosave.js';
@@ -10,7 +11,7 @@ import {
   loadProjectRecord,
   setLastOpenedProjectId,
 } from './idb.js';
-import { deleteProjectOpfsDir } from './opfs.js';
+import { copyProjectOpfsAssets, deleteProjectOpfsDir } from './opfs.js';
 import { getStorageQuotaInfo, requestPersistentStorage } from './quota.js';
 
 export async function refreshQuotaInfo(): Promise<void> {
@@ -87,4 +88,31 @@ export async function deleteProjectById(projectId: string): Promise<void> {
   }
   useStudioStore.getState().setProjectList(summaries);
   await refreshQuotaInfo();
+}
+
+export async function saveCurrentProjectNow(): Promise<void> {
+  const project = useStudioStore.getState().project;
+  await enqueueSave(project);
+  await refreshQuotaInfo();
+}
+
+export async function saveProjectAs(newName: string): Promise<Project> {
+  await flushAutosave();
+  const source = useStudioStore.getState().project;
+  const now = new Date().toISOString();
+  const trimmed = newName.trim() || `${source.name} (Copy)`;
+  const copy: Project = {
+    ...structuredClone(source),
+    id: nanoid(),
+    name: trimmed,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await copyProjectOpfsAssets(source.id, copy.id, copy.assets);
+  await requestPersistentStorage();
+  await enqueueSave(copy);
+  useStudioStore.getState().setLoadedProject(copy);
+  useStudioStore.getState().setUi({ activeScreen: 'studio' });
+  await refreshQuotaInfo();
+  return copy;
 }

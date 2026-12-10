@@ -30,16 +30,20 @@ export function BottomEditorDock() {
   const badge = TRACK_KIND_BADGE[kind];
 
   const handleResizePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (ui.bottomEditorExpanded) return;
     e.preventDefault();
     const startY = e.clientY;
-    const startHeight = ui.bottomEditorHeight;
+    const measuredHeight = dockRef.current?.getBoundingClientRect().height ?? ui.bottomEditorHeight;
+    const wasExpanded = ui.bottomEditorExpanded;
 
     const onMove = (me: PointerEvent) => {
       const dy = startY - me.clientY;
-      const maxH = Math.max(240, window.innerHeight - 160);
-      const next = Math.max(190, Math.min(maxH, Math.round(startHeight + dy)));
-      setUi({ bottomEditorHeight: next });
+      if (wasExpanded && Math.abs(dy) < 2) return;
+      const maxH = Math.max(240, window.innerHeight - 140);
+      const next = Math.max(190, Math.min(maxH, Math.round(measuredHeight + dy)));
+      setUi({
+        bottomEditorExpanded: false,
+        bottomEditorHeight: next,
+      });
     };
 
     const onUp = () => {

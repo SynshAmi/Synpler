@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   FX_PRESETS,
+  computeDawLoopSelection,
   computeSnappedClipTrimLeft,
   computeSnappedClipTrimRight,
   computeTempoMatchRatio,
@@ -130,5 +131,54 @@ describe('M5 DAW helpers', () => {
     });
     expect(leftClamped.startBeat).toBe(4);
     expect(leftClamped.sourceStartSec).toBe(0);
+  });
+
+  it('snaps loop region endpoints cleanly without off-by-0.25 overshoot and allows free placement when disabled', () => {
+    expect(
+      computeDawLoopSelection({
+        anchorBeatRaw: 0.1,
+        currentBeatRaw: 7.85,
+        snap: 'bar',
+        loopSnapEnabled: true,
+      }),
+    ).toEqual({ startBeat: 0, endBeat: 8 });
+
+    expect(
+      computeDawLoopSelection({
+        anchorBeatRaw: 3.1,
+        currentBeatRaw: 1.9,
+        snap: 'beat',
+        loopSnapEnabled: true,
+      }),
+    ).toEqual({ startBeat: 2, endBeat: 3 });
+
+    expect(
+      computeDawLoopSelection({
+        anchorBeatRaw: 0.05,
+        currentBeatRaw: 0.12,
+        snap: 'beat',
+        loopSnapEnabled: true,
+      }),
+    ).toEqual({ startBeat: 0, endBeat: 1 });
+
+    // Even when clip Snap is Off, Loop Snap falls back to Beat
+    expect(
+      computeDawLoopSelection({
+        anchorBeatRaw: 1.85,
+        currentBeatRaw: 5.15,
+        snap: 'off',
+        loopSnapEnabled: true,
+      }),
+    ).toEqual({ startBeat: 2, endBeat: 5 });
+
+    // Free placement when Loop Snap disabled
+    expect(
+      computeDawLoopSelection({
+        anchorBeatRaw: 1.125,
+        currentBeatRaw: 5.425,
+        snap: 'bar',
+        loopSnapEnabled: false,
+      }),
+    ).toEqual({ startBeat: 1.125, endBeat: 5.425 });
   });
 });

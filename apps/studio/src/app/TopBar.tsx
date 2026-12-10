@@ -1,3 +1,4 @@
+import * as Dialog from '@radix-ui/react-dialog';
 import * as Tooltip from '@radix-ui/react-tooltip';
 import { useRef, useState } from 'react';
 import { formatBeatPosition } from '../audio/dsp/time.js';
@@ -16,6 +17,7 @@ import {
 } from '../state/schema.js';
 import { useStudioStore } from '../state/store.js';
 import { retryAutosave } from '../storage/autosave.js';
+import { saveCurrentProjectNow, saveProjectAs } from '../storage/bootstrap.js';
 import {
   FolderIcon,
   LoopIcon,
@@ -52,6 +54,10 @@ export function TopBar({ onOpenSettings }: TopBarProps) {
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(projectName);
   const [bpmDraft, setBpmDraft] = useState<string | null>(null);
+  const [saveAsOpen, setSaveAsOpen] = useState(false);
+  const [saveAsDraft, setSaveAsDraft] = useState('');
+  const [saveAsBusy, setSaveAsBusy] = useState(false);
+  const [saveAsError, setSaveAsError] = useState<string | null>(null);
   const tapTimesRef = useRef<number[]>([]);
 
   const handleTapTempo = () => {
@@ -171,10 +177,20 @@ export function TopBar({ onOpenSettings }: TopBarProps) {
             type="button"
             className={ui.transportPlaying ? 'btn-pill btn-emerald' : 'btn-pill btn-primary'}
             data-testid="transport-play-btn"
+            aria-pressed={ui.transportPlaying}
+            aria-label={ui.transportPlaying ? 'Pause' : 'Play'}
+            title={ui.transportPlaying ? 'Pause playback (Space)' : 'Play arrangement (Space)'}
             onClick={() =>
-              ui.transportPlaying ? transportEngine.pause() : void transportEngine.play()
+              ui.transportPlaying ? transportEngine.pauseAny() : void transportEngine.play()
             }
-            style={{ minWidth: 74, padding: '5px 13px' }}
+            style={{
+              minWidth: 82,
+              padding: '5px 14px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 6,
+            }}
           >
             {ui.transportPlaying ? <PauseIcon size={13} /> : <PlayIcon size={13} />}
             <span>{ui.transportPlaying ? 'Pause' : 'Play'}</span>
@@ -364,16 +380,17 @@ export function TopBar({ onOpenSettings }: TopBarProps) {
           <div style={{ display: 'inline-flex', gap: 4 }}>
             <Tooltip.Root>
               <Tooltip.Trigger asChild>
-                <button
-                  type="button"
-                  className="btn-pill btn-compact"
-                  disabled={!undoLabel}
-                  onClick={() => undo()}
-                  data-testid="undo-btn"
-                >
-                  <UndoIcon size={13} />
-                  <span>Undo</span>
-                </button>
+                  <button
+                    type="button"
+                    className="btn-pill btn-compact"
+                    disabled={!undoLabel}
+                    onClick={() => undo()}
+                    data-testid="undo-btn"
+                    aria-label="Undo"
+                    style={{ padding: '4px 8px' }}
+                  >
+                    <UndoIcon size={13} />
+                  </button>
               </Tooltip.Trigger>
               <Tooltip.Portal>
                 <Tooltip.Content className="tooltip-content" sideOffset={5}>
@@ -384,16 +401,17 @@ export function TopBar({ onOpenSettings }: TopBarProps) {
 
             <Tooltip.Root>
               <Tooltip.Trigger asChild>
-                <button
-                  type="button"
-                  className="btn-pill btn-compact"
-                  disabled={!redoLabel}
-                  onClick={() => redo()}
-                  data-testid="redo-btn"
-                >
-                  <RedoIcon size={13} />
-                  <span>Redo</span>
-                </button>
+                  <button
+                    type="button"
+                    className="btn-pill btn-compact"
+                    disabled={!redoLabel}
+                    onClick={() => redo()}
+                    data-testid="redo-btn"
+                    aria-label="Redo"
+                    style={{ padding: '4px 8px' }}
+                  >
+                    <RedoIcon size={13} />
+                  </button>
               </Tooltip.Trigger>
               <Tooltip.Portal>
                 <Tooltip.Content className="tooltip-content" sideOffset={5}>
@@ -403,9 +421,34 @@ export function TopBar({ onOpenSettings }: TopBarProps) {
             </Tooltip.Root>
           </div>
 
+          <button
+            type="button"
+            className="btn-pill btn-compact"
+            data-testid="save-project-btn"
+            onClick={() => void saveCurrentProjectNow()}
+            title="Save changes to the current project"
+          >
+            <span>Save Project</span>
+          </button>
+
+          <button
+            type="button"
+            className="btn-pill btn-compact"
+            data-testid="save-as-project-btn"
+            onClick={() => {
+              setSaveAsDraft(`${projectName} (Copy)`);
+              setSaveAsError(null);
+              setSaveAsOpen(true);
+            }}
+            title="Save a separate project copy in Projects"
+          >
+            <span>Save As…</span>
+          </button>
+
           <span
             data-testid="save-status"
             className="badge-chip"
+            title="Current project auto-save and manual save status"
             style={{
               padding: '4px 10px',
               color:
@@ -485,12 +528,74 @@ export function TopBar({ onOpenSettings }: TopBarProps) {
             className="btn-pill btn-compact"
             onClick={onOpenSettings}
             data-testid="settings-btn"
+            aria-label="Settings"
+            title="Settings"
+            style={{ padding: '4px 8px' }}
           >
             <SettingsIcon size={13} />
-            <span>Settings</span>
           </button>
         </div>
       </header>
+
+      <Dialog.Root open={saveAsOpen} onOpenChange={setSaveAsOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="dialog-overlay" />
+          <Dialog.Content className="dialog-content" data-testid="save-as-dialog">
+            <Dialog.Title style={{ margin: '0 0 8px', fontSize: 16 }}>
+              Save Project As
+            </Dialog.Title>
+            <Dialog.Description style={{ margin: '0 0 12px', fontSize: 12.5, color: 'var(--text-secondary)' }}>
+              Creates a separate project copy inside local <strong>Projects</strong> storage without modifying your current project.
+            </Dialog.Description>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setSaveAsBusy(true);
+                setSaveAsError(null);
+                void saveProjectAs(saveAsDraft)
+                  .then(() => {
+                    setSaveAsOpen(false);
+                  })
+                  .catch((err) => {
+                    setSaveAsError(err instanceof Error ? err.message : 'Save As failed');
+                  })
+                  .finally(() => setSaveAsBusy(false));
+              }}
+              style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
+            >
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12 }}>
+                <span>New project name</span>
+                <input
+                  type="text"
+                  autoFocus
+                  data-testid="save-as-name-input"
+                  value={saveAsDraft}
+                  onChange={(e) => setSaveAsDraft(e.target.value)}
+                  placeholder="Enter new project name"
+                />
+              </label>
+              {saveAsError && (
+                <div style={{ fontSize: 12, color: '#fca5a5' }}>{saveAsError}</div>
+              )}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <Dialog.Close asChild>
+                  <button type="button" className="btn-pill btn-compact">
+                    Cancel
+                  </button>
+                </Dialog.Close>
+                <button
+                  type="submit"
+                  className="btn-pill btn-compact btn-primary"
+                  disabled={saveAsBusy}
+                  data-testid="save-as-confirm-btn"
+                >
+                  {saveAsBusy ? 'Saving Copy…' : 'Save Separate Copy'}
+                </button>
+              </div>
+            </form>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </Tooltip.Provider>
   );
 }

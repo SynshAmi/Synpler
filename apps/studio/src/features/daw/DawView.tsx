@@ -2,6 +2,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useRef, useState } from 'react';
 import { shouldIgnoreStudioShortcut } from '../../app/shortcuts.js';
 import {
+  computeDawLoopSelection,
   computeSnappedClipTrimLeft,
   computeSnappedClipTrimRight,
   snapDawBeat,
@@ -88,6 +89,7 @@ export function DawView() {
 
   const [pxPerBeat, setPxPerBeat] = useState(24);
   const [snap, setSnap] = useState<DawSnapGrid>('beat');
+  const [loopSnapEnabled, setLoopSnapEnabled] = useState(true);
   const [trackSize, setTrackSize] = useState<'S' | 'M' | 'L'>('M');
   const [renamingTrackId, setRenamingTrackId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
@@ -198,31 +200,75 @@ export function DawView() {
   }, [setUi]);
 
   const handleRulerPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
     const rect = e.currentTarget.getBoundingClientRect();
-    const beatAt = (cx: number) => snapDawBeat((cx - rect.left) / pxPerBeat, snap);
-    const startB = beatAt(e.clientX);
+    const rawBeatAt = (cx: number) => Math.max(0, (cx - rect.left) / pxPerBeat);
+    const startRaw = rawBeatAt(e.clientX);
     let dragged = false;
 
     const onMove = (me: PointerEvent) => {
       if (Math.abs(me.clientX - e.clientX) > 6) {
         dragged = true;
-        const curB = beatAt(me.clientX);
+        const curRaw = rawBeatAt(me.clientX);
+        const sel = computeDawLoopSelection({
+          anchorBeatRaw: startRaw,
+          currentBeatRaw: curRaw,
+          snap,
+          loopSnapEnabled,
+        });
         setDawLoopRegionAction({
           enabled: true,
-          startBeat: Math.min(startB, curB),
-          endBeat: Math.max(startB, curB) + 0.25,
+          startBeat: sel.startBeat,
+          endBeat: sel.endBeat,
         });
       }
     };
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
       if (!dragged) {
-        transportEngine.seek(startB);
+        const clickBeat = loopSnapEnabled
+          ? snapDawBeat(startRaw, snap)
+          : snapDawBeat(startRaw, 'off');
+        transportEngine.seek(clickBeat);
       }
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
+  const handleLoopEdgeDrag = (edge: 'left' | 'right', e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const rulerEl = e.currentTarget.closest('[data-testid="daw-ruler"]');
+    if (!rulerEl) return;
+    const rect = rulerEl.getBoundingClientRect();
+    const effectiveSnap: DawSnapGrid = loopSnapEnabled ? (snap === 'off' ? 'beat' : snap) : 'off';
+    const minStep = effectiveSnap === 'bar' ? 4 : effectiveSnap === 'beat' ? 1 : 0.25;
+    const fixedStart = project.daw.loopRegion.startBeat;
+    const fixedEnd = project.daw.loopRegion.endBeat;
+
+    const onMove = (me: PointerEvent) => {
+      const rawBeat = Math.max(0, (me.clientX - rect.left) / pxPerBeat);
+      const targetBeat = snapDawBeat(rawBeat, effectiveSnap);
+      if (edge === 'left') {
+        const nextStart = Math.min(Math.max(0, fixedEnd - minStep), targetBeat);
+        setDawLoopRegionAction({ startBeat: nextStart, endBeat: fixedEnd });
+      } else {
+        const nextEnd = Math.max(fixedStart + minStep, targetBeat);
+        setDawLoopRegionAction({ startBeat: fixedStart, endBeat: nextEnd });
+      }
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   };
 
   const handleClipDrag = (
@@ -414,6 +460,19 @@ export function DawView() {
             <span>
               Loop ({project.daw.loopRegion.startBeat.toFixed(1)}–{project.daw.loopRegion.endBeat.toFixed(1)} b)
             </span>
+          </label>
+
+          <label
+            style={{ display: 'flex', alignItems: 'center', gap: 4 }}
+            title="Snap loop start and end selection to bar/beat grid"
+          >
+            <input
+              type="checkbox"
+              data-testid="daw-loop-snap-checkbox"
+              checked={loopSnapEnabled}
+              onChange={(e) => setLoopSnapEnabled(e.target.checked)}
+            />
+            <span>Loop Snap</span>
           </label>
         </div>
 
@@ -607,7 +666,10 @@ export function DawView() {
                   <button
                     type="button"
                     disabled={idx === 0}
-                    onClick={() => reorderTrackAction(track.id, idx - 1)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      reorderTrackAction(track.id, idx - 1);
+                    }}
                     style={{ padding: '1px 4px', fontSize: 10 }}
                     title="Move track up"
                   >
@@ -616,7 +678,10 @@ export function DawView() {
                   <button
                     type="button"
                     disabled={idx === tracks.length - 1}
-                    onClick={() => reorderTrackAction(track.id, idx + 1)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      reorderTrackAction(track.id, idx + 1);
+                    }}
                     style={{ padding: '1px 4px', fontSize: 10 }}
                     title="Move track down"
                   >
@@ -625,7 +690,8 @@ export function DawView() {
                   <button
                     type="button"
                     disabled={tracks.length <= 1}
-                    onClick={() => {
+                    onClick={(e) => {
+                      e.stopPropagation();
                       const count = Object.values(project.daw.clips).filter(
                         (c) => c.trackId === track.id,
                       ).length;
@@ -643,7 +709,10 @@ export function DawView() {
                   <button
                     type="button"
                     data-testid={`track-mute-${track.id}`}
-                    onClick={() => toggleTrackMuteAction(track.id)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleTrackMuteAction(track.id);
+                    }}
                     style={{
                       padding: '1px 5px',
                       fontSize: 10,
@@ -656,7 +725,10 @@ export function DawView() {
                   <button
                     type="button"
                     data-testid={`track-solo-${track.id}`}
-                    onClick={() => toggleTrackSoloAction(track.id)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleTrackSoloAction(track.id);
+                    }}
                     style={{
                       padding: '1px 5px',
                       fontSize: 10,
@@ -728,10 +800,13 @@ export function DawView() {
                 background: 'var(--bg-2)',
                 position: 'relative',
                 cursor: 'pointer',
+                userSelect: 'none',
+                touchAction: 'none',
               }}
             >
               {project.daw.loopRegion.enabled && (
                 <div
+                  data-testid="daw-loop-overlay"
                   style={{
                     position: 'absolute',
                     left: project.daw.loopRegion.startBeat * pxPerBeat,
@@ -745,7 +820,36 @@ export function DawView() {
                     borderRight: '2px solid var(--accent-daw)',
                     pointerEvents: 'none',
                   }}
-                />
+                >
+                  <div
+                    data-testid="daw-loop-handle-left"
+                    title="Drag to resize loop start"
+                    onPointerDown={(e) => handleLoopEdgeDrag('left', e)}
+                    style={{
+                      position: 'absolute',
+                      left: -4,
+                      top: 0,
+                      bottom: 0,
+                      width: 8,
+                      cursor: 'ew-resize',
+                      pointerEvents: 'auto',
+                    }}
+                  />
+                  <div
+                    data-testid="daw-loop-handle-right"
+                    title="Drag to resize loop end"
+                    onPointerDown={(e) => handleLoopEdgeDrag('right', e)}
+                    style={{
+                      position: 'absolute',
+                      right: -4,
+                      top: 0,
+                      bottom: 0,
+                      width: 8,
+                      cursor: 'ew-resize',
+                      pointerEvents: 'auto',
+                    }}
+                  />
+                </div>
               )}
               {Array.from({ length: totalBars }, (_, barIdx) => (
                 <div
@@ -1138,7 +1242,42 @@ export function DawView() {
                               overflow: 'hidden',
                             }}
                           >
-                            <span>{asset?.name ?? 'Missing'}</span>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
+                              <span
+                                draggable
+                                data-testid={`daw-drag-sampler-${clip.id}`}
+                                title="Drag clip into Sampler"
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onDragStart={(e) => {
+                                  e.stopPropagation();
+                                  e.dataTransfer.effectAllowed = 'copy';
+                                  e.dataTransfer.setData(
+                                    'application/x-synpler-clip',
+                                    JSON.stringify({
+                                      clipId: clip.id,
+                                      assetId: clip.assetId,
+                                      startSec: clip.sourceStartSec,
+                                      endSec: clip.sourceEndSec,
+                                      name: asset?.name ?? 'Clip',
+                                    }),
+                                  );
+                                  e.dataTransfer.setData('application/x-synpler-asset', clip.assetId);
+                                }}
+                                style={{
+                                  cursor: 'grab',
+                                  padding: '0 3px',
+                                  borderRadius: 2,
+                                  background: 'rgba(0,0,0,0.22)',
+                                  fontSize: 9,
+                                  lineHeight: '12px',
+                                }}
+                              >
+                                ⋮⋮
+                              </span>
+                              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                {asset?.name ?? 'Missing'}
+                              </span>
+                            </span>
                             {clip.loop && <span>⟳</span>}
                           </div>
 

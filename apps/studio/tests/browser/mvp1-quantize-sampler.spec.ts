@@ -193,11 +193,11 @@ test.describe('MVP-1: DAW Bar/Beat/Off Quantization & Sampler Poly/Mono + Previe
 
     // Full sample preview toggle
     const samplePreviewBtn = page.getByTestId('sampler-preview-source-btn');
-    await expect(samplePreviewBtn).toContainText('Preview Sample');
+    await expect(samplePreviewBtn).toContainText('Play Full Sample');
     await samplePreviewBtn.click();
     await expect(samplePreviewBtn).toContainText('Stop Sample');
     await samplePreviewBtn.click();
-    await expect(samplePreviewBtn).toContainText('Preview Sample');
+    await expect(samplePreviewBtn).toContainText('Play Full Sample');
 
     // Equal chop 4 + individual chop audition
     await page.getByTestId('sampler-equal-count').selectOption('4');

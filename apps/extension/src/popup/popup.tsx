@@ -889,16 +889,32 @@ function Popup() {
               send({ type: 'CMD_RECORD_AGAIN' });
             }}
             style={{
-              background: 'transparent',
-              border: 'none',
-              color: '#94a3b8',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 7,
+              width: '100%',
+              background: '#171922',
+              border: '1px solid rgba(148, 163, 184, 0.25)',
+              borderRadius: 10,
+              color: '#cbd5e1',
               cursor: 'pointer',
-              fontSize: 11.5,
-              padding: '4px 0',
-              textAlign: 'center',
+              fontSize: 12,
+              fontWeight: 600,
+              padding: '8px 12px',
             }}
           >
-            Record another clip
+            <span
+              aria-hidden="true"
+              style={{
+                width: 7,
+                height: 7,
+                borderRadius: '50%',
+                background: '#ef4444',
+                flexShrink: 0,
+              }}
+            />
+            <span>Record Another Clip</span>
           </button>
         </div>
       )}

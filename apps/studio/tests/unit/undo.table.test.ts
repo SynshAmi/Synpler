@@ -34,6 +34,7 @@ import {
   deletePatternEventAction,
   setSamplerPlaybackModeAction,
   shuffleBankPadsAction,
+  splitSliceAction,
   updatePadAction,
   updateSamplerPatternSettingsAction,
 } from '../../src/state/actions/sampler.js';
@@ -162,6 +163,17 @@ describe('undo/redo table', () => {
     {
       name: 'setSamplerPlaybackMode',
       act: () => setSamplerPlaybackModeAction('mono'),
+    },
+    {
+      name: 'splitSlice',
+      setup: () => {
+        addAssetAction(makeTestAsset('a1'));
+        addOrReplaceSlicesAction('a1', [{ startSec: 0, endSec: 1.0 }], 'replace');
+      },
+      act: () => {
+        const sl = useStudioStore.getState().project.sampler.slicesByAsset['a1']![0]!;
+        splitSliceAction('a1', sl.id);
+      },
     },
     {
       name: 'chopReplaceSlices',

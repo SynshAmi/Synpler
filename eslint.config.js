@@ -8,6 +8,7 @@ export default tseslint.config(
       '**/dist/**',
       '**/node_modules/**',
       '**/.venv/**',
+      '**/.agents/**',
       'spikes/**',
       'services/**',
       'apps/studio/tests/fixtures/generated/**',

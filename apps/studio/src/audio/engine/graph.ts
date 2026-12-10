@@ -37,7 +37,7 @@ const DELAY_SUBDIV_BEATS: Record<Track['fx']['delay']['time'], number> = {
   '1/16': 0.25,
 };
 
-function isTrackAudible(track: Track, anySolo: boolean): boolean {
+export function isTrackAudible(track: Track, anySolo: boolean): boolean {
   if (anySolo) return track.solo;
   return !track.mute;
 }

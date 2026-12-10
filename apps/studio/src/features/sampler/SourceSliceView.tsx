@@ -23,6 +23,8 @@ import {
   exportSliceWav,
   runManualZeroCrossingSliceAdd,
 } from './sampler-actions.js';
+import { splitSliceAction } from '../../state/actions/sampler.js';
+import { cropRegionToNewAsset } from '../lab/lab-actions.js';
 
 interface SourceSliceViewProps {
   projectId: string;
@@ -69,6 +71,12 @@ export function SourceSliceView({
   const [equalCount, setEqualCount] = useState<2 | 4 | 8 | 16 | 32>(8);
   const [gridSubdiv, setGridSubdiv] = useState<0.25 | 1 | 2 | 4>(1);
   const [sensitivity, setSensitivity] = useState(0.5);
+  const [dropActive, setDropActive] = useState(false);
+  const [samplerNotice, setSamplerNotice] = useState<string | null>(null);
+  const [croppingBusy, setCroppingBusy] = useState(false);
+  const pendingDropRangeRef = useRef<{ assetId: string; startSec: number; endSec: number } | null>(
+    null,
+  );
   const [playingPreviewKey, setPlayingPreviewKey] = useState<string | null>(null);
   const previewSourceRef = useRef<{ source: AudioBufferSourceNode; gain: GainNode } | null>(null);
   const previewReqIdRef = useRef(0);
@@ -127,11 +135,18 @@ export function SourceSliceView({
     src.start(ctx.currentTime, safeStart, safeEnd - safeStart);
   };
 
+  const sourceAssetId = sourceAsset?.id;
   useEffect(() => {
-    setDraftRange(null);
+    const pending = pendingDropRangeRef.current;
+    if (pending && sourceAssetId && pending.assetId === sourceAssetId) {
+      pendingDropRangeRef.current = null;
+      setDraftRange({ startSec: pending.startSec, endSec: pending.endSec });
+    } else {
+      setDraftRange(null);
+    }
     stopAudioPreview();
     return () => stopAudioPreview();
-  }, [sourceAsset?.id]);
+  }, [sourceAssetId]);
 
   const clearDraftSelection = () => {
     setDraftRange(null);
@@ -273,13 +288,26 @@ export function SourceSliceView({
           selectedSliceId === sl.id
             ? 'rgba(245, 165, 36, 0.42)'
             : SLICE_COLORS[idx % SLICE_COLORS.length]!,
-        drag: false,
+        drag: true,
         resize: true,
         content: label,
       });
     });
+    if (draftRange && wsLoadedRef.current) {
+      const hasDraft = rp.getRegions().some((r) => !r.id.startsWith('slice:'));
+      if (!hasDraft) {
+        rp.addRegion({
+          id: 'draft-selection',
+          start: draftRange.startSec,
+          end: draftRange.endSec,
+          color: 'rgba(255, 255, 255, 0.16)',
+          drag: true,
+          resize: true,
+        });
+      }
+    }
     suppressSyncRef.current = false;
-  }, [slices, selectedSliceId, wsReady]);
+  }, [slices, selectedSliceId, wsReady, draftRange]);
 
   const bpmConfidenceLow =
     sourceAsset?.overrides?.bpm === undefined &&
@@ -287,25 +315,76 @@ export function SourceSliceView({
 
   const selectedSlice = slices.find((s) => s.id === selectedSliceId) ?? null;
 
+  const handleDropOnSampler = (e: React.DragEvent) => {
+    setDropActive(false);
+    const clipJson = e.dataTransfer.getData('application/x-synpler-clip');
+    if (clipJson) {
+      try {
+        const parsed = JSON.parse(clipJson) as {
+          assetId?: string;
+          startSec?: number;
+          endSec?: number;
+          name?: string;
+        };
+        if (parsed.assetId) {
+          e.preventDefault();
+          const a = assets[parsed.assetId];
+          const isSubRange =
+            a &&
+            parsed.startSec !== undefined &&
+            parsed.endSec !== undefined &&
+            (parsed.startSec > 0.01 || parsed.endSec < a.durationSec - 0.01);
+          if (isSubRange && parsed.startSec !== undefined && parsed.endSec !== undefined) {
+            pendingDropRangeRef.current = {
+              assetId: parsed.assetId,
+              startSec: parsed.startSec,
+              endSec: parsed.endSec,
+            };
+            if (sourceAsset?.id === parsed.assetId) {
+              setDraftRange({ startSec: parsed.startSec, endSec: parsed.endSec });
+            }
+            setSamplerNotice(
+              `Loaded arrangement clip "${parsed.name ?? a.name}" (${parsed.startSec.toFixed(2)}–${parsed.endSec.toFixed(2)}s)`,
+            );
+          } else {
+            setSamplerNotice(`Loaded arrangement clip "${parsed.name ?? a?.name ?? 'Audio'}"`);
+          }
+          setSamplerSourceAction(parsed.assetId);
+          return;
+        }
+      } catch {
+        // Fall through to asset drop
+      }
+    }
+    const aid = e.dataTransfer.getData('application/x-synpler-asset');
+    if (aid) {
+      e.preventDefault();
+      setSamplerNotice(null);
+      setSamplerSourceAction(aid);
+    }
+  };
+
   return (
     <div
       data-testid="sampler-source-panel"
       onDragOver={(e) => {
-        if (e.dataTransfer.types.includes('application/x-synpler-asset')) e.preventDefault();
-      }}
-      onDrop={(e) => {
-        const aid = e.dataTransfer.getData('application/x-synpler-asset');
-        if (aid) {
+        if (
+          e.dataTransfer.types.includes('application/x-synpler-clip') ||
+          e.dataTransfer.types.includes('application/x-synpler-asset')
+        ) {
           e.preventDefault();
-          setSamplerSourceAction(aid);
+          if (!dropActive) setDropActive(true);
         }
       }}
+      onDragLeave={() => setDropActive(false)}
+      onDrop={handleDropOnSampler}
       className="studio-card"
       style={{
         padding: 16,
         display: 'flex',
         flexDirection: 'column',
         gap: 12,
+        borderColor: dropActive ? 'var(--accent-sampler)' : undefined,
       }}
     >
       <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
@@ -315,7 +394,12 @@ export function SourceSliceView({
             aria-label="Sampler Source"
             data-testid="sampler-source-select"
             value={sourceAsset?.id ?? ''}
-            onChange={(e) => e.target.value && setSamplerSourceAction(e.target.value)}
+            onChange={(e) => {
+              if (e.target.value) {
+                setSamplerNotice(null);
+                setSamplerSourceAction(e.target.value);
+              }
+            }}
           >
             <option value="">Select source audio…</option>
             {assetList.map((a) => (
@@ -337,24 +421,31 @@ export function SourceSliceView({
         </div>
 
         {sourceAsset && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, flexWrap: 'wrap' }}>
             <button
               type="button"
+              className="btn-pill btn-compact"
               data-testid="sampler-preview-source-btn"
               onClick={() => void toggleAudioPreview('source', 0, sourceAsset.durationSec)}
               style={{
                 fontSize: 12,
-                padding: '3px 9px',
+                padding: '4px 11px',
+                fontWeight: 600,
                 borderColor:
                   playingPreviewKey === 'source'
                     ? 'var(--accent-sampler)'
-                    : 'var(--border-subtle)',
+                    : 'rgba(245, 165, 36, 0.5)',
                 background:
-                  playingPreviewKey === 'source' ? 'rgba(245, 165, 36, 0.16)' : undefined,
+                  playingPreviewKey === 'source'
+                    ? 'rgba(245, 165, 36, 0.22)'
+                    : 'rgba(245, 165, 36, 0.08)',
               }}
             >
-              {playingPreviewKey === 'source' ? '■ Stop Sample' : '▶ Preview Sample'}
+              {playingPreviewKey === 'source' ? '■ Stop Sample' : '▶ Play Full Sample'}
             </button>
+            <span className="mono" style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+              {sourceAsset.durationSec.toFixed(2)}s
+            </span>
             <span>Zoom</span>
             <input
               type="range"
@@ -371,6 +462,16 @@ export function SourceSliceView({
         )}
       </div>
 
+      {samplerNotice && (
+        <div
+          data-testid="sampler-notice"
+          className="badge-chip"
+          style={{ alignSelf: 'flex-start', color: '#fbbf24' }}
+        >
+          {samplerNotice}
+        </div>
+      )}
+
       {sourceAsset ? (
         <>
           <div
@@ -384,7 +485,26 @@ export function SourceSliceView({
             }}
           />
 
-          {/* Chop toolbar */}
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 8,
+              fontSize: 11.5,
+              color: 'var(--text-secondary)',
+            }}
+          >
+            <span>
+              Tip: Drag across the waveform to select a range to crop or slice manually, or drag any slice edges to fine-tune boundaries.
+            </span>
+            <span style={{ color: 'var(--text-muted)' }}>
+              Drop any Arrangement clip (⋮⋮) or Library item here
+            </span>
+          </div>
+
+          {/* Sample Editing + Manual + Auto Chop toolbar */}
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, fontSize: 12 }}>
             <select
               aria-label="Chop mode"
@@ -489,19 +609,56 @@ export function SourceSliceView({
                 };
                 void runManualZeroCrossingSliceAdd(sourceAsset.id, r.startSec, r.endSec);
               }}
+              style={{ borderColor: 'var(--accent-sampler)' }}
             >
-              Add slice
+              + Manual Slice
             </button>
 
             {draftRange && (
-              <button
-                type="button"
-                data-testid="sampler-clear-range-btn"
-                onClick={clearDraftSelection}
-                style={{ fontSize: 11, padding: '3px 7px' }}
-              >
-                Clear range ({draftRange.startSec.toFixed(2)}–{draftRange.endSec.toFixed(2)}s)
-              </button>
+              <>
+                <button
+                  type="button"
+                  data-testid="sampler-preview-range-btn"
+                  onClick={() =>
+                    void toggleAudioPreview('draft-range', draftRange.startSec, draftRange.endSec)
+                  }
+                  style={{ fontSize: 11, padding: '3px 8px' }}
+                >
+                  {playingPreviewKey === 'draft-range' ? '■ Stop Range' : '▶ Play Selection'}
+                </button>
+                <button
+                  type="button"
+                  disabled={croppingBusy}
+                  data-testid="sampler-crop-sample-btn"
+                  onClick={() => {
+                    setCroppingBusy(true);
+                    void cropRegionToNewAsset(
+                      sourceAsset.id,
+                      draftRange.startSec,
+                      draftRange.endSec,
+                    )
+                      .then((newId) => {
+                        if (newId) {
+                          setDraftRange(null);
+                          setSamplerSourceAction(newId);
+                          setSamplerNotice('Cropped selection into a new editable sample');
+                        }
+                      })
+                      .finally(() => setCroppingBusy(false));
+                  }}
+                  style={{ fontSize: 11, padding: '3px 8px', borderColor: 'var(--accent-lab)' }}
+                >
+                  {croppingBusy ? 'Cropping…' : 'Crop to Sample'}
+                </button>
+                <button
+                  type="button"
+                  data-testid="sampler-clear-range-btn"
+                  onClick={clearDraftSelection}
+                  style={{ fontSize: 11, padding: '3px 7px' }}
+                >
+                  Clear ({draftRange.startSec.toFixed(2)}–{draftRange.endSec.toFixed(2)}s)
+                </button>
+              </>
             )}
 
             <button
@@ -583,7 +740,79 @@ export function SourceSliceView({
               })}
 
               {selectedSlice && (
-                <>
+                <div
+                  data-testid="sampler-slice-editor"
+                  className="studio-well"
+                  style={{
+                    width: '100%',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '6px 10px',
+                    marginTop: 4,
+                    fontSize: 11.5,
+                  }}
+                >
+                  <strong style={{ color: 'var(--accent-sampler)' }}>
+                    Edit Slice #{slices.findIndex((s) => s.id === selectedSlice.id) + 1}
+                  </strong>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <span>Start (s)</span>
+                    <input
+                      type="number"
+                      className="mono"
+                      data-testid="sampler-slice-start-input"
+                      step={0.01}
+                      min={0}
+                      max={Math.max(0, Number((selectedSlice.endSec - 0.02).toFixed(3)))}
+                      value={Number(selectedSlice.startSec.toFixed(3))}
+                      onChange={(e) => {
+                        const raw = Number(e.target.value);
+                        if (!Number.isFinite(raw)) return;
+                        const clamped = Math.max(0, Math.min(selectedSlice.endSec - 0.02, raw));
+                        updateSliceAction(sourceAsset.id, selectedSlice.id, {
+                          startSec: Number(clamped.toFixed(4)),
+                        });
+                      }}
+                      style={{ width: 72, fontSize: 11, padding: '2px 5px' }}
+                    />
+                  </label>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <span>End (s)</span>
+                    <input
+                      type="number"
+                      className="mono"
+                      data-testid="sampler-slice-end-input"
+                      step={0.01}
+                      min={Number((selectedSlice.startSec + 0.02).toFixed(3))}
+                      max={Number(sourceAsset.durationSec.toFixed(3))}
+                      value={Number(selectedSlice.endSec.toFixed(3))}
+                      onChange={(e) => {
+                        const raw = Number(e.target.value);
+                        if (!Number.isFinite(raw)) return;
+                        const clamped = Math.min(
+                          sourceAsset.durationSec,
+                          Math.max(selectedSlice.startSec + 0.02, raw),
+                        );
+                        updateSliceAction(sourceAsset.id, selectedSlice.id, {
+                          endSec: Number(clamped.toFixed(4)),
+                        });
+                      }}
+                      style={{ width: 72, fontSize: 11, padding: '2px 5px' }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    data-testid="sampler-split-slice-btn"
+                    onClick={() => {
+                      const nextId = splitSliceAction(sourceAsset.id, selectedSlice.id);
+                      if (nextId) onSelectSlice(nextId);
+                    }}
+                    style={{ fontSize: 11, padding: '3px 8px' }}
+                  >
+                    Split slice
+                  </button>
                   <button
                     type="button"
                     data-testid="sampler-assign-selected-pad-btn"
@@ -617,14 +846,14 @@ export function SourceSliceView({
                   >
                     Delete slice
                   </button>
-                </>
+                </div>
               )}
             </div>
           )}
         </>
       ) : (
         <div style={{ color: 'var(--text-secondary)', fontSize: 13 }}>
-          Select a source asset above or drag an asset from the Library sidebar to start slicing.
+          Select a source audio above, or drag a clip (⋮⋮) from the Arrangement / an asset from the Library sidebar to start slicing.
         </div>
       )}
     </div>

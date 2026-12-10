@@ -78,6 +78,37 @@ export function deleteSliceAction(assetId: string, sliceId: string): void {
   });
 }
 
+export function splitSliceAction(assetId: string, sliceId: string): string | null {
+  let firstNewId: string | null = null;
+  useStudioStore.getState().mutateProject('Split slice', (draft) => {
+    const list = draft.sampler.slicesByAsset[assetId];
+    if (!list) return;
+    const idx = list.findIndex((s) => s.id === sliceId);
+    if (idx < 0) return;
+    const target = list[idx]!;
+    if (target.endSec - target.startSec < 0.04) return;
+    const mid = Number(((target.startSec + target.endSec) / 2).toFixed(4));
+    const a: Slice = {
+      id: nanoid(),
+      assetId,
+      startSec: target.startSec,
+      endSec: mid,
+      name: target.name ? `${target.name}a` : undefined,
+    };
+    const b: Slice = {
+      id: nanoid(),
+      assetId,
+      startSec: mid,
+      endSec: target.endSec,
+      name: target.name ? `${target.name}b` : undefined,
+    };
+    firstNewId = a.id;
+    list.splice(idx, 1, a, b);
+    list.sort((x, y) => x.startSec - y.startSec);
+  });
+  return firstNewId;
+}
+
 export function assignSlicesToPadsAction(
   slices: readonly Slice[],
   startBank: PadBank = 'A',
