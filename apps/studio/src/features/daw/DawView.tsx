@@ -53,6 +53,7 @@ export function DawView() {
   const [autoParamByTrack, setAutoParamByTrack] = useState<
     Record<string, AutomationLane['param'] | 'off'>
   >({});
+  const [resampleNotice, setResampleNotice] = useState<string | null>(null);
   const clipboardRef = useRef<Clip[]>([]);
 
   const rowHeight = TRACK_HEIGHTS[trackSize];
@@ -300,7 +301,12 @@ export function DawView() {
           <button
             type="button"
             data-testid="daw-resample-all-btn"
-            onClick={() => void resampleLoopToAsset({})}
+            onClick={() => {
+              setResampleNotice(null);
+              void resampleLoopToAsset({}).then((res) => {
+                if (!res) setResampleNotice('Nothing to resample in the loop region.');
+              });
+            }}
           >
             Resample Loop
           </button>
@@ -308,7 +314,13 @@ export function DawView() {
             type="button"
             disabled={!selectedTrackId}
             data-testid="daw-resample-track-btn"
-            onClick={() => selectedTrackId && void resampleLoopToAsset({ onlySelectedTrackId: selectedTrackId })}
+            onClick={() => {
+              if (!selectedTrackId) return;
+              setResampleNotice(null);
+              void resampleLoopToAsset({ onlySelectedTrackId: selectedTrackId }).then((res) => {
+                if (!res) setResampleNotice('Selected track has no clips to resample.');
+              });
+            }}
           >
             Resample Track
           </button>
@@ -322,6 +334,31 @@ export function DawView() {
           </button>
         </div>
       </div>
+
+      {resampleNotice && (
+        <div
+          data-testid="daw-resample-notice"
+          style={{
+            fontSize: 12,
+            color: 'var(--status-warn)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            padding: '4px 8px',
+            background: 'rgba(245, 165, 36, 0.12)',
+            borderRadius: 'var(--radius-sm)',
+          }}
+        >
+          <span>{resampleNotice}</span>
+          <button
+            type="button"
+            onClick={() => setResampleNotice(null)}
+            style={{ fontSize: 10, padding: '1px 5px' }}
+          >
+            ×
+          </button>
+        </div>
+      )}
 
       {/* Arrangement Grid (Headers + Scrollable Lanes) */}
       <div

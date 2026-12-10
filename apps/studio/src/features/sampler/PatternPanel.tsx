@@ -24,7 +24,8 @@ import {
 } from './sampler-actions.js';
 
 export function PatternPanel() {
-  const sampler = useStudioStore((s) => s.project.sampler);
+  const project = useStudioStore((s) => s.project);
+  const sampler = project.sampler;
   const ui = useStudioStore((s) => s.ui);
   const beginTransaction = useStudioStore((s) => s.beginTransaction);
   const commitTransaction = useStudioStore((s) => s.commitTransaction);
@@ -43,6 +44,16 @@ export function PatternPanel() {
   if (!activePattern) return null;
 
   const totalBeats = activePattern.lengthBars * 4;
+  const patRenderAssetIds = new Set(
+    Object.values(project.assets)
+      .filter(
+        (a) =>
+          a.origin?.sourceRef?.kind === 'samplerPattern' &&
+          a.origin.sourceRef.id === activePattern.id,
+      )
+      .map((a) => a.id),
+  );
+  const hasInDaw = Object.values(project.daw.clips).some((c) => patRenderAssetIds.has(c.assetId));
   const usedPadIds: PadId[] = [];
   const seenPads = new Set<PadId>();
   for (const ev of activePattern.events) {
@@ -212,13 +223,16 @@ export function PatternPanel() {
           >
             Send to DAW
           </button>
-          <button
-            type="button"
-            data-testid="sampler-update-daw-btn"
-            onClick={() => void updatePatternInDaw(activePattern.id)}
-          >
-            Update in DAW
-          </button>
+          {hasInDaw && (
+            <button
+              type="button"
+              data-testid="sampler-update-daw-btn"
+              onClick={() => void updatePatternInDaw(activePattern.id)}
+              style={{ borderColor: 'var(--accent-sampler)' }}
+            >
+              Update in DAW
+            </button>
+          )}
           <button type="button" onClick={() => void exportPatternWav(activePattern.id)} style={{ fontSize: 11 }}>
             Export WAV
           </button>

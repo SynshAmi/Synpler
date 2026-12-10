@@ -39,7 +39,8 @@ export async function exportProjectAsZip(
   for (const asset of Object.values(project.assets)) {
     const ext = getAssetExtension(asset.file.name);
     const audioBytes = await readAssetBytes(project.id, asset.id, ext);
-    entries.push({ name: `assets/${asset.file.name}`, data: audioBytes });
+    // Key by asset ID so same-named imports, crops, or resamples never collide inside the ZIP
+    entries.push({ name: `assets/${asset.id}.${ext}`, data: audioBytes });
 
     const peaks = await readPeaksBytes(project.id, asset.id);
     if (peaks) {
@@ -90,14 +91,15 @@ export async function importProjectFromZip(zipBytes: Uint8Array): Promise<Projec
 
   try {
     for (const asset of Object.values(importedProject.assets)) {
-      const audioBytes = fileMap.get(`assets/${asset.file.name}`);
+      const ext = getAssetExtension(asset.file.name);
+      const audioBytes =
+        fileMap.get(`assets/${asset.id}.${ext}`) ?? fileMap.get(`assets/${asset.file.name}`);
       if (!audioBytes) {
         throw new AppError(
           'INVALID_PROJECT',
           `ZIP archive is missing audio file "assets/${asset.file.name}".`,
         );
       }
-      const ext = getAssetExtension(asset.file.name);
       await writeAssetBytes(freshId, asset.id, ext, audioBytes);
 
       const peaksBytes = fileMap.get(`peaks/${asset.id}.bin`);

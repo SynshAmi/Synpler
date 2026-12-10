@@ -29,7 +29,19 @@ export function ExtractMidiDialog({
   const isDrumsStem = asset.kind === 'stem' && asset.origin?.stemType === 'drums';
   const hasRegion = Boolean(region && region.endSec - region.startSec > 0.05);
 
+  const parsedMinHz = minHz.trim() ? Number(minHz) : undefined;
+  const parsedMaxHz = maxHz.trim() ? Number(maxHz) : undefined;
+  let hzError: string | null = null;
+  if (parsedMinHz !== undefined && (!Number.isFinite(parsedMinHz) || parsedMinHz <= 0)) {
+    hzError = 'Min Hz must be a positive number.';
+  } else if (parsedMaxHz !== undefined && (!Number.isFinite(parsedMaxHz) || parsedMaxHz <= 0)) {
+    hzError = 'Max Hz must be a positive number.';
+  } else if (parsedMinHz !== undefined && parsedMaxHz !== undefined && parsedMinHz >= parsedMaxHz) {
+    hzError = 'Min Hz must be less than Max Hz.';
+  }
+
   const handleStart = () => {
+    if (hzError) return;
     onOpenChange(false);
     void runMidiExtraction({
       assetId: asset.id,
@@ -37,8 +49,8 @@ export function ExtractMidiDialog({
       onsetThreshold,
       frameThreshold,
       minNoteMs,
-      minHz: minHz.trim() ? Number(minHz) : undefined,
-      maxHz: maxHz.trim() ? Number(maxHz) : undefined,
+      minHz: parsedMinHz,
+      maxHz: parsedMaxHz,
     });
   };
 
@@ -169,6 +181,12 @@ export function ExtractMidiDialog({
               </div>
             </details>
 
+            {hzError && (
+              <div data-testid="midi-hz-error" style={{ color: 'var(--status-err)', fontSize: 12 }}>
+                {hzError}
+              </div>
+            )}
+
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 6 }}>
               <Dialog.Close asChild>
                 <button type="button">Cancel</button>
@@ -189,6 +207,7 @@ export function ExtractMidiDialog({
 
               <button
                 type="button"
+                disabled={Boolean(hzError)}
                 data-testid="midi-continue-btn"
                 onClick={handleStart}
                 style={{ borderColor: 'var(--accent-midi)' }}

@@ -125,6 +125,15 @@ export async function resampleLoopToAsset(opts: {
   const { startBeat, endBeat } = project.daw.loopRegion;
   if (endBeat <= startBeat) return null;
 
+  const includeTrackIds = opts.onlySelectedTrackId
+    ? new Set([opts.onlySelectedTrackId])
+    : undefined;
+
+  const hasMatchingClips = Object.values(project.daw.clips).some(
+    (c) => !includeTrackIds || includeTrackIds.has(c.trackId),
+  );
+  if (!hasMatchingClips) return null;
+
   const ac = new AbortController();
   const jobId = useJobsStore.getState().startJob({
     kind: 'render',
@@ -135,9 +144,6 @@ export async function resampleLoopToAsset(opts: {
 
   try {
     await ensureAudioContextRunning();
-    const includeTrackIds = opts.onlySelectedTrackId
-      ? new Set([opts.onlySelectedTrackId])
-      : undefined;
 
     const needed: Array<{ assetId: string; reverse: boolean }> = [];
     const seen = new Set<string>();

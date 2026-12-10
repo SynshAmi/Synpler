@@ -118,6 +118,17 @@ class DecodedBufferCache {
     }
   }
 
+  evictAsset(projectId: string, assetId: string): void {
+    for (const suffix of ['fwd', 'rev']) {
+      const key = `${projectId}:${assetId}:${suffix}`;
+      const entry = this.entries.get(key);
+      if (entry) {
+        this.entries.delete(key);
+        this.totalBytes = Math.max(0, this.totalBytes - entry.bytes);
+      }
+    }
+  }
+
   getStats(): { totalBytes: number; entryCount: number; budgetBytes: number } {
     return {
       totalBytes: this.totalBytes,

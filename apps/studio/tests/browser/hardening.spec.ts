@@ -381,4 +381,104 @@ test.describe('M9 Hardening, Project ZIP, Multi-format Import & Memory Budget', 
     );
     expect(rendered.left.length).toBeGreaterThan(48000);
   });
+
+  test('preserves duplicate-named crops in ZIP and enforces UI guards (MIDI Hz, Sequencer slice picker, Sampler update visibility, empty DAW resample)', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+
+    await page
+      .getByTestId('import-file-input')
+      .setInputFiles(path.join(fixturesDir, 'drum-loop-100bpm.wav'));
+    await expect(page.getByTestId('lab-asset-card')).toBeVisible({ timeout: 10_000 });
+
+    // Create two crops of different durations (both produce the same `file.name`: `drum-loop-100bpm-crop.wav`)
+    await page.getByTestId('lab-region-start-input').fill('0');
+    await page.getByTestId('lab-region-end-input').fill('0.5');
+    await page.getByTestId('lab-crop-asset-btn').click();
+    await expect(page.getByText('Renders')).toHaveCount(0);
+    await expect(page.getByText('Audio (2)')).toBeVisible({ timeout: 10_000 });
+
+    await page.getByTestId('lab-region-start-input').fill('0');
+    await page.getByTestId('lab-region-end-input').fill('1.5');
+    await page.getByTestId('lab-crop-asset-btn').click();
+    await expect(page.getByText('Audio (3)')).toBeVisible({ timeout: 10_000 });
+
+    // MIDI dialog Hz range validation
+    await page.getByTestId('lab-extract-midi-btn').click();
+    await page.getByText('Advanced options (Basic Pitch defaults)').click();
+    await page.getByPlaceholder('auto').nth(0).fill('500');
+    await page.getByPlaceholder('auto').nth(1).fill('200');
+    await expect(page.getByTestId('midi-hz-error')).toBeVisible();
+    await expect(page.getByTestId('midi-continue-btn')).toBeDisabled();
+    await page.getByRole('button', { name: 'Cancel' }).click();
+
+    // Sampler: Update in DAW hidden before Send to DAW; slice asset available to Sequencer
+    await page.getByRole('tab', { name: 'Sampler' }).click();
+    await expect(page.getByTestId('sampler-update-daw-btn')).toHaveCount(0);
+    const origId = await page.evaluate(() => {
+      const assets = Object.values(
+        (window as unknown as { __SYNPLER_TEST_API__: HardeningTestApi }).__SYNPLER_TEST_API__.getState()
+          .assets,
+      );
+      return assets.find((a) => a.kind === 'import')!.id;
+    });
+    await page.getByTestId('sampler-source-select').selectOption(origId);
+    await page.getByTestId('sampler-equal-count').selectOption('4');
+    await page.getByTestId('sampler-chop-btn').click();
+
+    // Sequencer: pick Sampler slice directly from row Asset/Slice dropdown
+    await page.getByRole('tab', { name: 'Sequencer' }).click();
+    await page.getByTestId('seq-row-kind-0').selectOption('asset');
+    const sliceOptVal = await page
+      .locator('[data-testid="seq-row-asset-0"] optgroup[label="Sampler Slices"] option')
+      .first()
+      .getAttribute('value');
+    expect(sliceOptVal).toMatch(/^slice:/);
+    await page.getByTestId('seq-row-asset-0').selectOption(sliceOptVal!);
+    await expect(page.getByRole('button', { name: /· Full$/ })).toBeVisible();
+
+    // DAW: Resample Track on empty track shows notice
+    await page.getByRole('tab', { name: 'DAW' }).click();
+    await page.getByTestId('daw-resample-track-btn').click();
+    await expect(page.getByTestId('daw-resample-notice')).toBeVisible();
+
+    // Project ZIP round-trip preserves both duplicate-named crops cleanly without colliding
+    const origIdProj = await page.evaluate(() =>
+      (window as unknown as { __SYNPLER_TEST_API__: HardeningTestApi }).__SYNPLER_TEST_API__.getState().id,
+    );
+    await page.getByTestId('projects-screen-btn').click();
+    const dlPromise = page.waitForEvent('download');
+    await page.getByTestId(`export-project-zip-btn-${origIdProj}`).click();
+    const zipDl = await dlPromise;
+    const exportedZipPath = (await zipDl.path())!;
+
+    await page.getByTestId('new-project-btn').click();
+    await page.getByTestId('projects-screen-btn').click();
+    await page.getByTestId('import-project-zip-input').setInputFiles(exportedZipPath);
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() =>
+            Object.values(
+              (window as unknown as { __SYNPLER_TEST_API__: HardeningTestApi }).__SYNPLER_TEST_API__.getState()
+                .assets,
+            ).length,
+          ),
+        { timeout: 15_000 },
+      )
+      .toBe(3);
+
+    const cropSamples = await page.evaluate(async () => {
+      const api = (window as unknown as { __SYNPLER_TEST_API__: HardeningTestApi }).__SYNPLER_TEST_API__;
+      const crops = Object.values(api.getState().assets).filter((a) => a.kind === 'crop');
+      const lens = [];
+      for (const c of crops) {
+        const dec = await api.getDecodedAssetSamples(c.id);
+        lens.push(Math.round((dec.left.length / dec.sampleRate) * 10) / 10);
+      }
+      return lens.sort((a, b) => a - b);
+    });
+    expect(cropSamples).toEqual([0.5, 1.5]);
+  });
 });

@@ -43,6 +43,8 @@ function isStepDown(stepIdx: number): boolean {
 export function SequencerView() {
   const project = useStudioStore((s) => s.project);
   const ui = useStudioStore((s) => s.ui);
+  const beginTransaction = useStudioStore((s) => s.beginTransaction);
+  const commitTransaction = useStudioStore((s) => s.commitTransaction);
   const seqState = project.sequencer;
   const activeSeq = seqState.activeSequenceId
     ? seqState.sequences[seqState.activeSequenceId]
@@ -261,6 +263,9 @@ export function SequencerView() {
               max={75}
               step={1}
               value={activeSeq.swing}
+              onPointerDown={() => beginTransaction('Adjust sequence swing')}
+              onPointerUp={() => commitTransaction()}
+              onPointerCancel={() => commitTransaction()}
               onChange={(e) => setSequenceSwingAction(activeSeq.id, Number(e.target.value))}
               style={{ width: 90 }}
             />
@@ -642,30 +647,106 @@ export function SequencerView() {
                     </select>
                   )}
 
-                  {row.source.kind === 'asset' && (
-                    <select
-                      aria-label={`Row ${row.name} asset`}
-                      data-testid={`seq-row-asset-${rowIdx}`}
-                      value={row.source.assetId}
-                      onChange={(e) => {
-                        const asset = project.assets[e.target.value];
-                        if (!asset) return;
-                        setSequenceRowSourceAction(
-                          activeSeq.id,
-                          row.id,
-                          { kind: 'asset', assetId: asset.id, startSec: 0, endSec: asset.durationSec },
-                          asset.name,
-                        );
-                      }}
-                      style={{ fontSize: 11, maxWidth: 160 }}
-                    >
-                      {assetsList.map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.name}
-                        </option>
-                      ))}
-                    </select>
-                  )}
+                  {row.source.kind === 'asset' && (() => {
+                    const srcAsset = project.assets[row.source.assetId];
+                    const rowSource = row.source;
+                    const slicesForAllAssets = Object.values(project.sampler.slicesByAsset).flat();
+                    const matchedSlice = slicesForAllAssets.find(
+                      (sl) =>
+                        sl.assetId === rowSource.assetId &&
+                        Math.abs(sl.startSec - rowSource.startSec) < 0.002 &&
+                        Math.abs(sl.endSec - rowSource.endSec) < 0.002,
+                    );
+                    const selectVal = matchedSlice
+                      ? `slice:${matchedSlice.id}`
+                      : `asset:${rowSource.assetId}`;
+                    const isSubRange =
+                      srcAsset !== undefined &&
+                      (rowSource.startSec > 0.002 || rowSource.endSec < srcAsset.durationSec - 0.002);
+
+                    return (
+                      <>
+                        <select
+                          aria-label={`Row ${row.name} asset`}
+                          data-testid={`seq-row-asset-${rowIdx}`}
+                          value={selectVal}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            if (v.startsWith('slice:')) {
+                              const sid = v.slice('slice:'.length);
+                              const sl = slicesForAllAssets.find((item) => item.id === sid);
+                              if (!sl) return;
+                              const a = project.assets[sl.assetId];
+                              setSequenceRowSourceAction(
+                                activeSeq.id,
+                                row.id,
+                                {
+                                  kind: 'asset',
+                                  assetId: sl.assetId,
+                                  startSec: sl.startSec,
+                                  endSec: sl.endSec,
+                                },
+                                sl.name || a?.name || 'Slice',
+                              );
+                            } else {
+                              const aid = v.slice('asset:'.length);
+                              const asset = project.assets[aid];
+                              if (!asset) return;
+                              setSequenceRowSourceAction(
+                                activeSeq.id,
+                                row.id,
+                                { kind: 'asset', assetId: asset.id, startSec: 0, endSec: asset.durationSec },
+                                asset.name,
+                              );
+                            }
+                          }}
+                          style={{ fontSize: 11, maxWidth: 160 }}
+                        >
+                          <optgroup label="Assets">
+                            {assetsList.map((a) => (
+                              <option key={a.id} value={`asset:${a.id}`}>
+                                {a.name}
+                              </option>
+                            ))}
+                          </optgroup>
+                          {slicesForAllAssets.length > 0 && (
+                            <optgroup label="Sampler Slices">
+                              {slicesForAllAssets.map((sl) => {
+                                const aName = project.assets[sl.assetId]?.name ?? 'Asset';
+                                return (
+                                  <option key={sl.id} value={`slice:${sl.id}`}>
+                                    {sl.name || `${aName}`} ({sl.startSec.toFixed(2)}–{sl.endSec.toFixed(2)}s)
+                                  </option>
+                                );
+                              })}
+                            </optgroup>
+                          )}
+                        </select>
+                        {isSubRange && srcAsset && (
+                          <button
+                            type="button"
+                            title={`Slice ${rowSource.startSec.toFixed(2)}–${rowSource.endSec.toFixed(2)}s (click for full asset)`}
+                            onClick={() =>
+                              setSequenceRowSourceAction(
+                                activeSeq.id,
+                                row.id,
+                                {
+                                  kind: 'asset',
+                                  assetId: srcAsset.id,
+                                  startSec: 0,
+                                  endSec: srcAsset.durationSec,
+                                },
+                                srcAsset.name,
+                              )
+                            }
+                            style={{ fontSize: 10, padding: '1px 5px' }}
+                          >
+                            {rowSource.startSec.toFixed(2)}–{rowSource.endSec.toFixed(2)}s · Full
+                          </button>
+                        )}
+                      </>
+                    );
+                  })()}
                 </div>
 
                 {/* Gain, Pan, and Builtin Tune/Decay */}
@@ -679,6 +760,9 @@ export function SequencerView() {
                       max={6}
                       step={0.5}
                       value={row.gainDb}
+                      onPointerDown={() => beginTransaction('Adjust sequencer row level')}
+                      onPointerUp={() => commitTransaction()}
+                      onPointerCancel={() => commitTransaction()}
                       onChange={(e) =>
                         updateSequenceRowMixAction(activeSeq.id, row.id, {
                           gainDb: Number(e.target.value),
@@ -696,6 +780,9 @@ export function SequencerView() {
                       max={1}
                       step={0.05}
                       value={row.pan}
+                      onPointerDown={() => beginTransaction('Adjust sequencer row pan')}
+                      onPointerUp={() => commitTransaction()}
+                      onPointerCancel={() => commitTransaction()}
                       onChange={(e) =>
                         updateSequenceRowMixAction(activeSeq.id, row.id, {
                           pan: Number(e.target.value),
@@ -716,6 +803,9 @@ export function SequencerView() {
                           max={12}
                           step={1}
                           value={row.source.tune}
+                          onPointerDown={() => beginTransaction('Adjust sequencer row tune')}
+                          onPointerUp={() => commitTransaction()}
+                          onPointerCancel={() => commitTransaction()}
                           onChange={(e) =>
                             updateSequenceRowMixAction(activeSeq.id, row.id, {
                               tune: Number(e.target.value),
@@ -733,6 +823,9 @@ export function SequencerView() {
                           max={2}
                           step={0.05}
                           value={row.source.decay}
+                          onPointerDown={() => beginTransaction('Adjust sequencer row decay')}
+                          onPointerUp={() => commitTransaction()}
+                          onPointerCancel={() => commitTransaction()}
                           onChange={(e) =>
                             updateSequenceRowMixAction(activeSeq.id, row.id, {
                               decay: Number(e.target.value),

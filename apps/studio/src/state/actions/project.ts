@@ -1,3 +1,4 @@
+import { bufferCache } from '../../audio/engine/buffer-cache.js';
 import {
   MAX_BPM,
   MAX_TRACKS,
@@ -150,6 +151,7 @@ export function deleteAssetAction(assetId: string): void {
     const remaining = Object.keys(useStudioStore.getState().project.assets)[0];
     store.setUi({ selectedAssetId: remaining });
   }
+  bufferCache.evictAsset(store.project.id, assetId);
 }
 
 export function setAssetOverridesAction(

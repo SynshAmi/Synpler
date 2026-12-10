@@ -3,11 +3,16 @@ import {
   addSliceInSamplerAction,
 } from '../../src/state/actions/lab.js';
 import {
+  addTrackAction,
+} from '../../src/state/actions/project.js';
+import {
   commitRecordedPatternEventsAction,
   movePatternEventAction,
 } from '../../src/state/actions/sampler.js';
+import { updateSequenceRowMixAction } from '../../src/state/actions/sequencer.js';
 import { createDefaultProject } from '../../src/state/schema.js';
 import { registerTabSwitchStopHandler, useStudioStore } from '../../src/state/store.js';
+import { resampleLoopToAsset } from '../../src/features/daw/export-mix.js';
 
 describe('Usability regressions: tab-switch stop & undo transactions', () => {
   beforeEach(() => {
@@ -90,5 +95,25 @@ describe('Usability regressions: tab-switch stop & undo transactions', () => {
     const sid = addSliceInSamplerAction('a1', 0.25, 0.75, 'Hit 1');
     expect(sid).toBeTruthy();
     expect(useStudioStore.getState().project.sampler.slicesByAsset['a1']!.length).toBe(1);
+  });
+
+  it('collapses sequencer row slider drags into one undo entry and skips empty resample', async () => {
+    const store = useStudioStore.getState();
+    const seqId = store.project.sequencer.activeSequenceId!;
+    const rowId = store.project.sequencer.sequences[seqId]!.rows[0]!.id;
+    const beforeUndo = useStudioStore.getState().undoState.undoStack.length;
+
+    useStudioStore.getState().beginTransaction('Adjust sequencer row level');
+    for (const db of [-2, -4, -6, -8, -10]) {
+      updateSequenceRowMixAction(seqId, rowId, { gainDb: db });
+    }
+    useStudioStore.getState().commitTransaction();
+
+    expect(useStudioStore.getState().undoState.undoStack.length).toBe(beforeUndo + 1);
+    expect(useStudioStore.getState().project.sequencer.sequences[seqId]!.rows[0]!.gainDb).toBe(-10);
+
+    const emptyTrackId = addTrackAction('Empty');
+    expect(emptyTrackId).toBeTruthy();
+    expect(await resampleLoopToAsset({ onlySelectedTrackId: emptyTrackId! })).toBeNull();
   });
 });
