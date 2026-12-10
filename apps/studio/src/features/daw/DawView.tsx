@@ -365,15 +365,13 @@ export function DawView() {
               <div className="add-track-popover" data-testid="add-track-popover">
                 <div
                   style={{
-                    fontSize: 10,
-                    fontWeight: 700,
-                    textTransform: 'uppercase',
-                    letterSpacing: 0.6,
-                    color: 'var(--text-muted)',
+                    fontSize: 11,
+                    fontWeight: 600,
+                    color: 'var(--text-secondary)',
                     padding: '4px 8px',
                   }}
                 >
-                  Choose track type
+                  Add track
                 </div>
                 {TRACK_KINDS.map((kind) => {
                   const meta = TRACK_TYPE_META[kind];
@@ -391,10 +389,9 @@ export function DawView() {
                       <span
                         className="status-dot"
                         style={{
-                          width: 9,
-                          height: 9,
+                          width: 8,
+                          height: 8,
                           background: meta.color,
-                          boxShadow: `0 0 8px ${meta.color}`,
                         }}
                       />
                       <span style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
@@ -614,11 +611,12 @@ export function DawView() {
                     className="badge-chip"
                     data-testid={`track-kind-badge-${track.id}`}
                     style={{
-                      fontSize: 9,
+                      fontSize: 9.5,
+                      borderRadius: 'var(--radius-sm)',
                       padding: '1px 5px',
                       color: kindMeta.color,
-                      borderColor: `color-mix(in srgb, ${kindMeta.color} 40%, transparent)`,
-                      background: `color-mix(in srgb, ${kindMeta.color} 12%, transparent)`,
+                      borderColor: 'var(--border-subtle)',
+                      background: 'var(--bg-0)',
                     }}
                   >
                     {kindMeta.badge}

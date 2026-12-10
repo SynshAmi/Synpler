@@ -1,5 +1,6 @@
 import {
   assignSingleSliceToPadAction,
+  setSamplerPlaybackModeAction,
   shuffleBankPadsAction,
   updatePadAction,
 } from '../../state/actions/sampler.js';
@@ -44,6 +45,7 @@ export function PadGridPanel({
 }: PadGridPanelProps) {
   const pads = useStudioStore((s) => s.project.sampler.pads);
   const assets = useStudioStore((s) => s.project.assets);
+  const playbackMode = useStudioStore((s) => s.project.sampler.playbackMode ?? 'poly');
 
   const bankPadIds = Array.from({ length: 16 }, (_, i) => `${activeBank}${i + 1}` as PadId);
 
@@ -60,7 +62,7 @@ export function PadGridPanel({
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <strong style={{ fontFamily: 'var(--font-display)', fontSize: 15 }}>Pad Matrix</strong>
+          <strong style={{ fontFamily: 'var(--font-display)', fontSize: 14, fontWeight: 600 }}>Pad Matrix</strong>
           <div style={{ display: 'flex', gap: 4 }}>
             {PAD_BANKS.map((bank) => (
               <button
@@ -69,11 +71,67 @@ export function PadGridPanel({
                 className={activeBank === bank ? 'btn-pill btn-compact btn-primary' : 'btn-pill btn-compact'}
                 data-testid={`sampler-bank-btn-${bank}`}
                 onClick={() => onSelectBank(bank)}
-                style={{ padding: '4px 11px', fontSize: 12 }}
+                style={{ padding: '4px 10px', fontSize: 12 }}
               >
                 Bank {bank}
               </button>
             ))}
+          </div>
+
+          <div
+            data-testid="sampler-playback-mode-bar"
+            role="group"
+            aria-label="Sampler Playback Mode"
+            title={
+              playbackMode === 'mono'
+                ? 'Monophonic: triggering a pad stops any currently playing pad'
+                : 'Polyphonic: multiple pads can overlap'
+            }
+            style={{
+              display: 'inline-flex',
+              gap: 2,
+              padding: 2,
+              background: 'var(--bg-0)',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: 'var(--radius-md)',
+            }}
+          >
+            <button
+              type="button"
+              data-testid="sampler-mode-poly-btn"
+              aria-pressed={playbackMode === 'poly'}
+              onClick={() => setSamplerPlaybackModeAction('poly')}
+              style={{
+                fontSize: 11.5,
+                padding: '3px 9px',
+                borderRadius: 'var(--radius-sm)',
+                border: 'none',
+                boxShadow: 'none',
+                background: playbackMode === 'poly' ? 'var(--bg-4)' : 'transparent',
+                color: playbackMode === 'poly' ? 'var(--text-primary)' : 'var(--text-secondary)',
+                fontWeight: playbackMode === 'poly' ? 600 : 400,
+              }}
+            >
+              Polyphonic
+            </button>
+            <button
+              type="button"
+              data-testid="sampler-mode-mono-btn"
+              aria-pressed={playbackMode === 'mono'}
+              onClick={() => setSamplerPlaybackModeAction('mono')}
+              style={{
+                fontSize: 11.5,
+                padding: '3px 9px',
+                borderRadius: 'var(--radius-sm)',
+                border: 'none',
+                boxShadow: 'none',
+                background: playbackMode === 'mono' ? 'var(--bg-4)' : 'transparent',
+                color: playbackMode === 'mono' ? 'var(--text-primary)' : 'var(--text-secondary)',
+                fontWeight: playbackMode === 'mono' ? 600 : 400,
+              }}
+            >
+              Monophonic
+            </button>
           </div>
         </div>
 
@@ -83,7 +141,7 @@ export function PadGridPanel({
             className="btn-pill btn-compact"
             data-testid="sampler-shuffle-bank-btn"
             onClick={() => shuffleBankPadsAction(activeBank)}
-            style={{ fontSize: 11, padding: '4px 10px' }}
+            style={{ fontSize: 11.5, padding: '4px 10px' }}
           >
             Shuffle bank
           </button>
@@ -92,7 +150,7 @@ export function PadGridPanel({
             className="btn-pill btn-compact"
             data-testid="sampler-export-bank-btn"
             onClick={() => void exportBankZip(activeBank)}
-            style={{ fontSize: 11, padding: '4px 10px' }}
+            style={{ fontSize: 11.5, padding: '4px 10px' }}
           >
             Export Bank ZIP
           </button>
@@ -161,16 +219,16 @@ export function PadGridPanel({
                 }
               }}
               style={{
-                height: 88,
+                height: 82,
                 display: 'flex',
                 flexDirection: 'column',
                 justifyContent: 'space-between',
                 alignItems: 'flex-start',
-                padding: '9px 10px',
+                padding: '8px 10px',
                 background: isSounding
                   ? accent.hex
                   : hasAudio
-                    ? accent.bg
+                    ? 'var(--bg-2)'
                     : 'var(--bg-0)',
                 border: `1.5px solid ${
                   isSounding
@@ -178,15 +236,13 @@ export function PadGridPanel({
                     : isSelected
                       ? accent.hex
                       : hasAudio
-                        ? accent.border
+                        ? 'var(--border-strong)'
                         : 'var(--border-subtle)'
                 }`,
                 borderRadius: 'var(--radius-md)',
                 boxShadow: isSounding
-                  ? `0 0 22px ${accent.glow}, inset 0 1px 0 rgba(255,255,255,0.45)`
-                  : isSelected
-                    ? `0 0 0 2px ${accent.glow}, inset 0 1px 0 rgba(255,255,255,0.1)`
-                    : 'inset 0 1px 0 rgba(255,255,255,0.05)',
+                  ? 'inset 0 1px 0 rgba(255,255,255,0.35)'
+                  : 'inset 0 1px 0 rgba(255,255,255,0.04)',
                 color: isSounding ? '#ffffff' : undefined,
                 textAlign: 'left',
               }}

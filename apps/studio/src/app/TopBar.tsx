@@ -81,305 +81,148 @@ export function TopBar({ onOpenSettings }: TopBarProps) {
   return (
     <Tooltip.Provider delayDuration={300}>
       <header className="topbar">
-        {/* Left: Brand, Collapsible Library Drawer Toggle & Project */}
-        <div className="topbar-group">
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '0 2px' }}>
-            <SynplerLogoMark size={28} />
-            <strong
-              style={{
-                fontFamily: 'var(--font-display)',
-                fontSize: 14,
-                fontWeight: 800,
-                letterSpacing: 0.4,
-                color: 'var(--text-primary)',
-              }}
-            >
-              SYNPLER
-            </strong>
-          </div>
+        <div className="topbar-row">
+          {/* Left: Brand & Project Actions */}
+          <div className="topbar-group">
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, paddingRight: 4 }}>
+              <SynplerLogoMark size={26} />
+              <strong
+                style={{
+                  fontFamily: 'var(--font-display)',
+                  fontSize: 14,
+                  fontWeight: 600,
+                  letterSpacing: 0.2,
+                  color: 'var(--text-primary)',
+                }}
+              >
+                Synpler
+              </strong>
+            </div>
 
-          {editingName ? (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                renameProjectAction(nameDraft);
-                setEditingName(false);
-              }}
-            >
-              <input
-                type="text"
-                value={nameDraft}
-                onChange={(e) => setNameDraft(e.target.value)}
-                onBlur={() => {
+            {editingName ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
                   renameProjectAction(nameDraft);
                   setEditingName(false);
                 }}
-                autoFocus
-                data-testid="project-name-input"
-                style={{ width: 165, borderRadius: 'var(--radius-pill)', padding: '5px 12px' }}
-              />
-            </form>
-          ) : (
+              >
+                <input
+                  type="text"
+                  value={nameDraft}
+                  onChange={(e) => setNameDraft(e.target.value)}
+                  onBlur={() => {
+                    renameProjectAction(nameDraft);
+                    setEditingName(false);
+                  }}
+                  autoFocus
+                  data-testid="project-name-input"
+                  style={{ width: 170, borderRadius: 'var(--radius-md)', padding: '4px 10px' }}
+                />
+              </form>
+            ) : (
+              <button
+                type="button"
+                className="btn-pill btn-compact"
+                onClick={() => {
+                  setNameDraft(projectName);
+                  setEditingName(true);
+                }}
+                data-testid="project-name-btn"
+                title="Click to rename project"
+                style={{
+                  background: 'var(--bg-0)',
+                  borderColor: 'var(--border-subtle)',
+                  fontWeight: 600,
+                }}
+              >
+                <span className="status-dot" style={{ width: 6, height: 6, background: 'var(--accent-primary)' }} />
+                <span>{projectName}</span>
+              </button>
+            )}
+
             <button
               type="button"
               className="btn-pill btn-compact"
+              onClick={() =>
+                setUi({ activeScreen: ui.activeScreen === 'projects' ? 'studio' : 'projects' })
+              }
+              data-testid="projects-screen-btn"
+              style={{
+                background: ui.activeScreen === 'projects' ? 'var(--accent-primary-soft)' : undefined,
+                borderColor: ui.activeScreen === 'projects' ? 'rgba(255,86,52,0.5)' : undefined,
+              }}
+            >
+              <FolderIcon size={13} />
+              <span>Projects</span>
+            </button>
+
+            <button
+              type="button"
+              className="btn-pill btn-compact"
+              data-testid="save-project-btn"
+              onClick={() => void saveCurrentProjectNow()}
+              title="Save changes to the current project"
+            >
+              <span>Save Project</span>
+            </button>
+
+            <button
+              type="button"
+              className="btn-pill btn-compact"
+              data-testid="save-as-project-btn"
               onClick={() => {
-                setNameDraft(projectName);
-                setEditingName(true);
+                setSaveAsDraft(`${projectName} (Copy)`);
+                setSaveAsError(null);
+                setSaveAsOpen(true);
               }}
-              data-testid="project-name-btn"
-              title="Click to rename project"
+              title="Save a separate project copy in Projects"
+            >
+              <span>Save As…</span>
+            </button>
+
+            <span
+              data-testid="save-status"
+              className="badge-chip"
+              title="Current project auto-save and manual save status"
               style={{
-                background: 'var(--bg-0)',
-                borderColor: 'var(--border-subtle)',
-                fontWeight: 600,
+                padding: '3px 9px',
+                color:
+                  ui.saveStatus === 'failed'
+                    ? '#fca5a5'
+                    : ui.saveStatus === 'saving'
+                      ? '#fbbf24'
+                      : 'var(--text-secondary)',
+                borderColor:
+                  ui.saveStatus === 'failed'
+                    ? 'rgba(239,68,68,0.4)'
+                    : ui.saveStatus === 'saving'
+                      ? 'rgba(245,158,11,0.4)'
+                      : undefined,
               }}
             >
-              <span
-                className="status-dot"
-                style={{ background: 'var(--accent-lab)', boxShadow: '0 0 6px var(--accent-lab)' }}
-              />
-              <span>{projectName}</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            className="btn-pill btn-compact"
-            onClick={() =>
-              setUi({ activeScreen: ui.activeScreen === 'projects' ? 'studio' : 'projects' })
-            }
-            data-testid="projects-screen-btn"
-            style={{
-              background: ui.activeScreen === 'projects' ? 'var(--accent-primary-soft)' : undefined,
-              borderColor: ui.activeScreen === 'projects' ? 'rgba(255,86,52,0.5)' : undefined,
-            }}
-          >
-            <FolderIcon size={13} />
-            <span>Projects</span>
-          </button>
-
-          <button
-            type="button"
-            className={`btn-pill btn-compact ${ui.sidebarOpen ? 'btn-cyan' : ''}`}
-            data-testid="library-toggle-btn"
-            onClick={() => setUi({ sidebarOpen: !ui.sidebarOpen })}
-            title="Toggle Library Drawer"
-          >
-            <SidebarIcon size={13} />
-            <span>Library</span>
-          </button>
-        </div>
-
-        {/* Center: Arrangement Transport, Tempo, Project Key & Time Signature */}
-        <div className="transport-cluster">
-          <button
-            type="button"
-            className={ui.transportPlaying ? 'btn-pill btn-emerald' : 'btn-pill btn-primary'}
-            data-testid="transport-play-btn"
-            aria-pressed={ui.transportPlaying}
-            aria-label={ui.transportPlaying ? 'Pause' : 'Play'}
-            title={ui.transportPlaying ? 'Pause playback (Space)' : 'Play arrangement (Space)'}
-            onClick={() =>
-              ui.transportPlaying ? transportEngine.pauseAny() : void transportEngine.play()
-            }
-            style={{
-              minWidth: 82,
-              padding: '5px 14px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 6,
-            }}
-          >
-            {ui.transportPlaying ? <PauseIcon size={13} /> : <PlayIcon size={13} />}
-            <span>{ui.transportPlaying ? 'Pause' : 'Play'}</span>
-          </button>
-
-          <button
-            type="button"
-            className="btn-pill btn-compact"
-            data-testid="transport-stop-btn"
-            onClick={() => transportEngine.stop()}
-          >
-            <StopIcon size={11} />
-            <span>Stop</span>
-          </button>
-
-          <span
-            className="lcd-readout"
-            data-testid="transport-pos"
-            style={{ minWidth: 76, fontSize: 12.5, padding: '4px 10px' }}
-          >
-            {formatBeatPosition(ui.transportBeat)}
-          </span>
-
-          {/* BPM + Tap */}
-          <div
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 3,
-              background: 'var(--bg-0)',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: 'var(--radius-pill)',
-              padding: '2px 4px 2px 9px',
-            }}
-          >
-            <input
-              type="number"
-              className="mono"
-              aria-label="BPM"
-              step={0.1}
-              min={MIN_BPM}
-              max={MAX_BPM}
-              data-testid="bpm-input"
-              value={bpmDraft ?? bpm.toFixed(1)}
-              onFocus={() => setBpmDraft(bpm.toFixed(1))}
-              onChange={(e) => setBpmDraft(e.target.value)}
-              onBlur={() => {
-                if (bpmDraft !== null) {
-                  const parsed = Number(bpmDraft);
-                  if (Number.isFinite(parsed)) setProjectBpmAction(parsed);
-                  setBpmDraft(null);
-                }
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && bpmDraft !== null) {
-                  const parsed = Number(bpmDraft);
-                  if (Number.isFinite(parsed)) setProjectBpmAction(parsed);
-                  setBpmDraft(null);
-                  (e.target as HTMLInputElement).blur();
-                }
-              }}
-              style={{
-                width: 68,
-                padding: '2px 4px',
-                border: 'none',
-                background: 'transparent',
-                boxShadow: 'none',
-                fontWeight: 600,
-                textAlign: 'right',
-              }}
-            />
-            <span style={{ color: 'var(--text-muted)', fontSize: 10.5, fontWeight: 600 }}>BPM</span>
-            <button
-              type="button"
-              className="btn-pill btn-compact"
-              onClick={handleTapTempo}
-              style={{ padding: '2px 8px', fontSize: 11 }}
-            >
-              Tap
-            </button>
+              {ui.saveStatus === 'saving'
+                ? 'Saving…'
+                : ui.saveStatus === 'failed'
+                  ? 'Save failed'
+                  : 'Saved'}
+            </span>
+            {ui.saveStatus === 'failed' && (
+              <button
+                type="button"
+                className="btn-pill btn-compact btn-danger"
+                onClick={() => void retryAutosave()}
+              >
+                Retry
+              </button>
+            )}
           </div>
 
-          {/* Project Key */}
-          <div
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 2,
-              background: 'var(--bg-0)',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: 'var(--radius-pill)',
-              padding: '2px 6px',
-            }}
-            title="Project musical key"
-          >
-            <select
-              aria-label="Project Key"
-              data-testid="project-key-select"
-              value={projectKey}
-              onChange={(e) => setProjectKeyAction(e.target.value, projectScale)}
-              style={{
-                border: 'none',
-                background: 'transparent',
-                boxShadow: 'none',
-                padding: '2px 4px',
-                fontSize: 12,
-                fontWeight: 600,
-              }}
-            >
-              {PROJECT_KEY_ROOTS.map((r) => (
-                <option key={r} value={r} style={{ background: '#10131a' }}>
-                  {r}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="Project Scale"
-              data-testid="project-scale-select"
-              value={projectScale}
-              onChange={(e) => setProjectKeyAction(projectKey, e.target.value as 'major' | 'minor')}
-              style={{
-                border: 'none',
-                background: 'transparent',
-                boxShadow: 'none',
-                padding: '2px 4px',
-                fontSize: 11.5,
-                color: 'var(--text-secondary)',
-              }}
-            >
-              <option value="major" style={{ background: '#10131a' }}>
-                Maj
-              </option>
-              <option value="minor" style={{ background: '#10131a' }}>
-                Min
-              </option>
-            </select>
-          </div>
-
-          {/* Project Time Signature */}
-          <select
-            aria-label="Time Signature"
-            data-testid="project-timesig-select"
-            value={timeSigValue}
-            onChange={(e) => {
-              const [num, den] = e.target.value.split('/').map(Number);
-              if (num && den) setProjectTimeSigAction([num, den]);
-            }}
-            className="mono"
-            style={{
-              borderRadius: 'var(--radius-pill)',
-              padding: '4px 9px',
-              fontSize: 12,
-              fontWeight: 600,
-            }}
-            title="Project time signature"
-          >
-            {PROJECT_TIME_SIGS.map(([n, d]) => {
-              const val = `${n}/${d}`;
-              return (
-                <option key={val} value={val}>
-                  {val}
-                </option>
-              );
-            })}
-          </select>
-
-          <button
-            type="button"
-            className={ui.metronomeEnabled ? 'btn-pill btn-compact btn-cyan' : 'btn-pill btn-compact'}
-            onClick={() => setUi({ metronomeEnabled: !ui.metronomeEnabled })}
-          >
-            Click
-          </button>
-
-          <button
-            type="button"
-            className={ui.loopEnabled ? 'btn-pill btn-compact btn-cyan' : 'btn-pill btn-compact'}
-            onClick={() => setUi({ loopEnabled: !ui.loopEnabled })}
-          >
-            <LoopIcon size={12} />
-            <span>Loop</span>
-          </button>
-        </div>
-
-        {/* Right: Undo/Redo, Save status, Jobs, Connection Status, Settings */}
-        <div className="topbar-group">
-          <div style={{ display: 'inline-flex', gap: 4 }}>
-            <Tooltip.Root>
-              <Tooltip.Trigger asChild>
+          {/* Right: History, Jobs, Status & Settings */}
+          <div className="topbar-group">
+            <div style={{ display: 'inline-flex', gap: 4 }}>
+              <Tooltip.Root>
+                <Tooltip.Trigger asChild>
                   <button
                     type="button"
                     className="btn-pill btn-compact"
@@ -391,16 +234,16 @@ export function TopBar({ onOpenSettings }: TopBarProps) {
                   >
                     <UndoIcon size={13} />
                   </button>
-              </Tooltip.Trigger>
-              <Tooltip.Portal>
-                <Tooltip.Content className="tooltip-content" sideOffset={5}>
-                  {undoLabel ? `Undo: ${undoLabel}` : 'Nothing to undo'}
-                </Tooltip.Content>
-              </Tooltip.Portal>
-            </Tooltip.Root>
+                </Tooltip.Trigger>
+                <Tooltip.Portal>
+                  <Tooltip.Content className="tooltip-content" sideOffset={5}>
+                    {undoLabel ? `Undo: ${undoLabel}` : 'Nothing to undo'}
+                  </Tooltip.Content>
+                </Tooltip.Portal>
+              </Tooltip.Root>
 
-            <Tooltip.Root>
-              <Tooltip.Trigger asChild>
+              <Tooltip.Root>
+                <Tooltip.Trigger asChild>
                   <button
                     type="button"
                     className="btn-pill btn-compact"
@@ -412,128 +255,287 @@ export function TopBar({ onOpenSettings }: TopBarProps) {
                   >
                     <RedoIcon size={13} />
                   </button>
-              </Tooltip.Trigger>
-              <Tooltip.Portal>
-                <Tooltip.Content className="tooltip-content" sideOffset={5}>
-                  {redoLabel ? `Redo: ${redoLabel}` : 'Nothing to redo'}
-                </Tooltip.Content>
-              </Tooltip.Portal>
-            </Tooltip.Root>
-          </div>
+                </Tooltip.Trigger>
+                <Tooltip.Portal>
+                  <Tooltip.Content className="tooltip-content" sideOffset={5}>
+                    {redoLabel ? `Redo: ${redoLabel}` : 'Nothing to redo'}
+                  </Tooltip.Content>
+                </Tooltip.Portal>
+              </Tooltip.Root>
+            </div>
 
-          <button
-            type="button"
-            className="btn-pill btn-compact"
-            data-testid="save-project-btn"
-            onClick={() => void saveCurrentProjectNow()}
-            title="Save changes to the current project"
-          >
-            <span>Save Project</span>
-          </button>
+            <JobsTray />
 
-          <button
-            type="button"
-            className="btn-pill btn-compact"
-            data-testid="save-as-project-btn"
-            onClick={() => {
-              setSaveAsDraft(`${projectName} (Copy)`);
-              setSaveAsError(null);
-              setSaveAsOpen(true);
-            }}
-            title="Save a separate project copy in Projects"
-          >
-            <span>Save As…</span>
-          </button>
+            <span
+              title={ui.extConnected ? 'Extension connected' : 'Extension not detected'}
+              className="badge-chip"
+              style={{
+                padding: '3px 8px',
+                color: ui.extConnected ? 'var(--text-primary)' : 'var(--text-muted)',
+              }}
+            >
+              <span
+                className="status-dot"
+                style={{
+                  width: 6,
+                  height: 6,
+                  background: ui.extConnected ? 'var(--status-ok)' : 'var(--text-muted)',
+                }}
+              />
+              {ui.captureSessionState !== 'idle' ? ui.captureSessionState : 'Ext'}
+            </span>
 
-          <span
-            data-testid="save-status"
-            className="badge-chip"
-            title="Current project auto-save and manual save status"
-            style={{
-              padding: '4px 10px',
-              color:
-                ui.saveStatus === 'failed'
-                  ? '#fca5a5'
-                  : ui.saveStatus === 'saving'
-                    ? '#fbbf24'
-                    : 'var(--text-secondary)',
-              borderColor:
-                ui.saveStatus === 'failed'
-                  ? 'rgba(239,68,68,0.4)'
-                  : ui.saveStatus === 'saving'
-                    ? 'rgba(245,158,11,0.4)'
-                    : undefined,
-            }}
-          >
-            {ui.saveStatus === 'saving'
-              ? 'Saving…'
-              : ui.saveStatus === 'failed'
-                ? 'Save failed'
-                : 'Saved'}
-          </span>
-          {ui.saveStatus === 'failed' && (
+            <span
+              title={ui.mlOnline ? 'ML service online' : 'ML service offline'}
+              className="badge-chip"
+              style={{
+                padding: '3px 8px',
+                color: ui.mlOnline ? 'var(--text-primary)' : 'var(--text-muted)',
+              }}
+            >
+              <span
+                className="status-dot"
+                style={{
+                  width: 6,
+                  height: 6,
+                  background: ui.mlOnline ? 'var(--status-ok)' : 'var(--text-muted)',
+                }}
+              />
+              ML
+            </span>
+
             <button
               type="button"
-              className="btn-pill btn-compact btn-danger"
-              onClick={() => void retryAutosave()}
+              className="btn-pill btn-compact"
+              onClick={onOpenSettings}
+              data-testid="settings-btn"
+              aria-label="Settings"
+              title="Settings"
+              style={{ padding: '4px 8px' }}
             >
-              Retry
+              <SettingsIcon size={13} />
             </button>
-          )}
+          </div>
+        </div>
 
-          <JobsTray />
-
-          <span
-            title={ui.extConnected ? 'Extension connected' : 'Extension not detected'}
-            className="badge-chip"
-            style={{
-              padding: '4px 9px',
-              background: ui.extConnected ? 'rgba(34,197,94,0.12)' : undefined,
-              borderColor: ui.extConnected ? 'rgba(34,197,94,0.35)' : undefined,
-              color: ui.extConnected ? '#86efac' : 'var(--text-secondary)',
-            }}
-          >
-            <span
-              className="status-dot"
-              style={{
-                background: ui.extConnected ? 'var(--status-ok)' : 'var(--text-muted)',
-                boxShadow: ui.extConnected ? '0 0 6px var(--status-ok)' : undefined,
-              }}
-            />
-            {ui.captureSessionState !== 'idle' ? ui.captureSessionState : 'Ext'}
-          </span>
-
-          <span
-            title={ui.mlOnline ? 'ML service online' : 'ML service offline'}
-            className="badge-chip"
-            style={{
-              padding: '4px 9px',
-              background: ui.mlOnline ? 'rgba(183,109,255,0.12)' : undefined,
-              borderColor: ui.mlOnline ? 'rgba(183,109,255,0.35)' : undefined,
-              color: ui.mlOnline ? '#ddb7ff' : 'var(--text-secondary)',
-            }}
-          >
-            <span
-              className="status-dot"
-              style={{
-                background: ui.mlOnline ? 'var(--accent-sequencer)' : 'var(--text-muted)',
-                boxShadow: ui.mlOnline ? '0 0 6px var(--accent-sequencer)' : undefined,
-              }}
-            />
-            ML
-          </span>
-
+        {/* Transport & Musical Grid Bar */}
+        <div className="topbar-row topbar-transport-row">
           <button
             type="button"
-            className="btn-pill btn-compact"
-            onClick={onOpenSettings}
-            data-testid="settings-btn"
-            aria-label="Settings"
-            title="Settings"
-            style={{ padding: '4px 8px' }}
+            className={`btn-pill btn-compact ${ui.sidebarOpen ? 'btn-cyan' : ''}`}
+            data-testid="library-toggle-btn"
+            onClick={() => setUi({ sidebarOpen: !ui.sidebarOpen })}
+            title="Toggle Library Drawer"
           >
-            <SettingsIcon size={13} />
+            <SidebarIcon size={13} />
+            <span>Library</span>
           </button>
+
+          <div className="transport-cluster">
+            <button
+              type="button"
+              className={ui.transportPlaying ? 'btn-pill btn-emerald' : 'btn-pill btn-primary'}
+              data-testid="transport-play-btn"
+              aria-pressed={ui.transportPlaying}
+              aria-label={ui.transportPlaying ? 'Pause' : 'Play'}
+              title={ui.transportPlaying ? 'Pause playback (Space)' : 'Play arrangement (Space)'}
+              onClick={() =>
+                ui.transportPlaying ? transportEngine.pauseAny() : void transportEngine.play()
+              }
+              style={{
+                minWidth: 80,
+                padding: '4px 14px',
+                borderRadius: 'var(--radius-pill)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+              }}
+            >
+              {ui.transportPlaying ? <PauseIcon size={13} /> : <PlayIcon size={13} />}
+              <span>{ui.transportPlaying ? 'Pause' : 'Play'}</span>
+            </button>
+
+            <button
+              type="button"
+              className="btn-pill btn-compact"
+              data-testid="transport-stop-btn"
+              onClick={() => transportEngine.stop()}
+            >
+              <StopIcon size={11} />
+              <span>Stop</span>
+            </button>
+
+            <span
+              className="lcd-readout"
+              data-testid="transport-pos"
+              style={{ minWidth: 74, fontSize: 12.5, padding: '4px 10px', color: 'var(--text-primary)' }}
+            >
+              {formatBeatPosition(ui.transportBeat)}
+            </span>
+
+            {/* BPM + Tap */}
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                background: 'var(--bg-0)',
+                border: '1px solid var(--border-subtle)',
+                borderRadius: 'var(--radius-md)',
+                padding: '2px 4px 2px 8px',
+              }}
+            >
+              <input
+                type="number"
+                className="mono"
+                aria-label="BPM"
+                step={0.1}
+                min={MIN_BPM}
+                max={MAX_BPM}
+                data-testid="bpm-input"
+                value={bpmDraft ?? bpm.toFixed(1)}
+                onFocus={() => setBpmDraft(bpm.toFixed(1))}
+                onChange={(e) => setBpmDraft(e.target.value)}
+                onBlur={() => {
+                  if (bpmDraft !== null) {
+                    const parsed = Number(bpmDraft);
+                    if (Number.isFinite(parsed)) setProjectBpmAction(parsed);
+                    setBpmDraft(null);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && bpmDraft !== null) {
+                    const parsed = Number(bpmDraft);
+                    if (Number.isFinite(parsed)) setProjectBpmAction(parsed);
+                    setBpmDraft(null);
+                    (e.target as HTMLInputElement).blur();
+                  }
+                }}
+                style={{
+                  width: 68,
+                  padding: '2px 4px',
+                  border: 'none',
+                  background: 'transparent',
+                  boxShadow: 'none',
+                  fontWeight: 600,
+                  textAlign: 'right',
+                }}
+              />
+              <span style={{ color: 'var(--text-muted)', fontSize: 11, fontWeight: 500 }}>BPM</span>
+              <button
+                type="button"
+                className="btn-pill btn-compact"
+                onClick={handleTapTempo}
+                style={{ padding: '2px 8px', fontSize: 11 }}
+              >
+                Tap
+              </button>
+            </div>
+
+            {/* Project Key */}
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 2,
+                background: 'var(--bg-0)',
+                border: '1px solid var(--border-subtle)',
+                borderRadius: 'var(--radius-md)',
+                padding: '2px 6px',
+              }}
+              title="Project musical key"
+            >
+              <select
+                aria-label="Project Key"
+                data-testid="project-key-select"
+                value={projectKey}
+                onChange={(e) => setProjectKeyAction(e.target.value, projectScale)}
+                style={{
+                  border: 'none',
+                  background: 'transparent',
+                  boxShadow: 'none',
+                  padding: '2px 4px',
+                  fontSize: 12,
+                  fontWeight: 600,
+                }}
+              >
+                {PROJECT_KEY_ROOTS.map((r) => (
+                  <option key={r} value={r} style={{ background: '#10131a' }}>
+                    {r}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Project Scale"
+                data-testid="project-scale-select"
+                value={projectScale}
+                onChange={(e) => setProjectKeyAction(projectKey, e.target.value as 'major' | 'minor')}
+                style={{
+                  border: 'none',
+                  background: 'transparent',
+                  boxShadow: 'none',
+                  padding: '2px 4px',
+                  fontSize: 11.5,
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                <option value="major" style={{ background: '#10131a' }}>
+                  Maj
+                </option>
+                <option value="minor" style={{ background: '#10131a' }}>
+                  Min
+                </option>
+              </select>
+            </div>
+
+            {/* Project Time Signature */}
+            <select
+              aria-label="Time Signature"
+              data-testid="project-timesig-select"
+              value={timeSigValue}
+              onChange={(e) => {
+                const [num, den] = e.target.value.split('/').map(Number);
+                if (num && den) setProjectTimeSigAction([num, den]);
+              }}
+              className="mono"
+              style={{
+                borderRadius: 'var(--radius-md)',
+                padding: '4px 8px',
+                fontSize: 12,
+                fontWeight: 600,
+              }}
+              title="Project time signature"
+            >
+              {PROJECT_TIME_SIGS.map(([n, d]) => {
+                const val = `${n}/${d}`;
+                return (
+                  <option key={val} value={val}>
+                    {val}
+                  </option>
+                );
+              })}
+            </select>
+
+            <button
+              type="button"
+              className={ui.metronomeEnabled ? 'btn-pill btn-compact btn-cyan' : 'btn-pill btn-compact'}
+              onClick={() => setUi({ metronomeEnabled: !ui.metronomeEnabled })}
+            >
+              Click
+            </button>
+
+            <button
+              type="button"
+              className={ui.loopEnabled ? 'btn-pill btn-compact btn-cyan' : 'btn-pill btn-compact'}
+              onClick={() => setUi({ loopEnabled: !ui.loopEnabled })}
+            >
+              <LoopIcon size={12} />
+              <span>Loop</span>
+            </button>
+          </div>
+
+          <div style={{ width: 64 }} aria-hidden="true" />
         </div>
       </header>
 

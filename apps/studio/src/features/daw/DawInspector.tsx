@@ -56,24 +56,20 @@ export function DawInspector() {
   return (
     <div
       data-testid="daw-inspector"
-      style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
-        gap: 12,
-      }}
+      className="mix-inspector-grid"
     >
       {/* Selected Clip Controls */}
       <div
         className="studio-card"
         style={{
-          padding: 14,
+          padding: 12,
           display: 'flex',
           flexDirection: 'column',
           gap: 8,
           fontSize: 12,
         }}
       >
-        <strong style={{ color: 'var(--accent-daw)' }}>Clip Settings</strong>
+        <strong style={{ color: 'var(--text-primary)', fontSize: 13 }}>Clip Settings</strong>
         {clip ? (
           <>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -214,15 +210,15 @@ export function DawInspector() {
         data-testid="daw-fx-panel"
         className="studio-card"
         style={{
-          padding: 14,
+          padding: 12,
           display: 'flex',
           flexDirection: 'column',
           gap: 8,
           fontSize: 12,
         }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <strong style={{ color: 'var(--accent-daw)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <strong style={{ color: 'var(--text-primary)', fontSize: 13 }}>
             FX Chain {track ? `· ${track.name}` : ''}
           </strong>
           {track && (
@@ -234,6 +230,7 @@ export function DawInspector() {
                 if (e.target.value) applyTrackFxPresetAction(track.id, e.target.value);
                 e.target.value = '';
               }}
+              style={{ padding: '4px 8px', fontSize: 11.5 }}
             >
               <option value="">Apply preset…</option>
               {FX_PRESETS.map((p) => (
@@ -246,9 +243,9 @@ export function DawInspector() {
         </div>
 
         {track ? (
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+          <div className="fx-chain-grid">
             {/* Filter */}
-            <div style={{ background: 'var(--bg-2)', padding: 8, borderRadius: 6 }}>
+            <div style={{ background: 'var(--bg-2)', padding: 8, borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-subtle)' }}>
               <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
                 <input
                   type="checkbox"
@@ -262,7 +259,7 @@ export function DawInspector() {
                 />
                 <span>Filter</span>
               </label>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 5, marginTop: 6 }}>
                 <select
                   value={track.fx.filter.type}
                   onChange={(e) =>
@@ -270,15 +267,17 @@ export function DawInspector() {
                       fx.filter.type = e.target.value as 'lowpass' | 'highpass' | 'bandpass';
                     })
                   }
+                  style={{ padding: '4px 6px', fontSize: 11.5 }}
                 >
                   <option value="lowpass">Low-pass</option>
                   <option value="highpass">High-pass</option>
                   <option value="bandpass">Band-pass</option>
                 </select>
-                <label style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>Cutoff</span>
+                <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
+                  <span style={{ color: 'var(--text-secondary)', fontSize: 11 }}>Cutoff</span>
                   <input
                     type="number"
+                    className="mono"
                     min={20}
                     max={20000}
                     value={Math.round(track.fx.filter.freq)}
@@ -287,13 +286,14 @@ export function DawInspector() {
                         fx.filter.freq = Math.max(20, Math.min(20000, Number(e.target.value) || 500));
                       })
                     }
-                    style={{ width: 72 }}
+                    style={{ width: 64, padding: '3px 6px', fontSize: 11 }}
                   />
                 </label>
-                <label style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>Q</span>
+                <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
+                  <span style={{ color: 'var(--text-secondary)', fontSize: 11 }}>Q</span>
                   <input
                     type="number"
+                    className="mono"
                     step={0.1}
                     min={0.1}
                     max={20}
@@ -303,14 +303,14 @@ export function DawInspector() {
                         fx.filter.q = Math.max(0.1, Math.min(20, Number(e.target.value) || 1));
                       })
                     }
-                    style={{ width: 72 }}
+                    style={{ width: 64, padding: '3px 6px', fontSize: 11 }}
                   />
                 </label>
               </div>
             </div>
 
             {/* EQ */}
-            <div style={{ background: 'var(--bg-2)', padding: 8, borderRadius: 6 }}>
+            <div style={{ background: 'var(--bg-2)', padding: 8, borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-subtle)' }}>
               <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
                 <input
                   type="checkbox"
@@ -324,9 +324,9 @@ export function DawInspector() {
                 />
                 <span>3-Band EQ</span>
               </label>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 3, marginTop: 4 }}>
-                <label style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>Low ({track.fx.eq.lowDb} dB)</span>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 5, marginTop: 6 }}>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  <span className="mono" style={{ fontSize: 11, color: 'var(--text-secondary)' }}>Low ({track.fx.eq.lowDb} dB)</span>
                   <input
                     type="range"
                     min={-12}
@@ -341,11 +341,11 @@ export function DawInspector() {
                         fx.eq.lowDb = Number(e.target.value);
                       })
                     }
-                    style={{ width: 76 }}
+                    style={{ width: '100%' }}
                   />
                 </label>
-                <label style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>Mid ({track.fx.eq.midDb} dB)</span>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  <span className="mono" style={{ fontSize: 11, color: 'var(--text-secondary)' }}>Mid ({track.fx.eq.midDb} dB)</span>
                   <input
                     type="range"
                     min={-12}
@@ -360,11 +360,11 @@ export function DawInspector() {
                         fx.eq.midDb = Number(e.target.value);
                       })
                     }
-                    style={{ width: 76 }}
+                    style={{ width: '100%' }}
                   />
                 </label>
-                <label style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>High ({track.fx.eq.highDb} dB)</span>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  <span className="mono" style={{ fontSize: 11, color: 'var(--text-secondary)' }}>High ({track.fx.eq.highDb} dB)</span>
                   <input
                     type="range"
                     min={-12}
@@ -379,14 +379,14 @@ export function DawInspector() {
                         fx.eq.highDb = Number(e.target.value);
                       })
                     }
-                    style={{ width: 76 }}
+                    style={{ width: '100%' }}
                   />
                 </label>
               </div>
             </div>
 
             {/* Delay */}
-            <div style={{ background: 'var(--bg-2)', padding: 8, borderRadius: 6 }}>
+            <div style={{ background: 'var(--bg-2)', padding: 8, borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-subtle)' }}>
               <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
                 <input
                   type="checkbox"
@@ -400,7 +400,7 @@ export function DawInspector() {
                 />
                 <span>Delay</span>
               </label>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 3, marginTop: 4 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 5, marginTop: 6 }}>
                 <select
                   value={track.fx.delay.time}
                   onChange={(e) =>
@@ -408,14 +408,15 @@ export function DawInspector() {
                       fx.delay.time = e.target.value as '1/4' | '1/8' | '1/8d' | '1/16';
                     })
                   }
+                  style={{ padding: '4px 6px', fontSize: 11.5 }}
                 >
                   <option value="1/4">1/4</option>
                   <option value="1/8">1/8</option>
                   <option value="1/8d">1/8 dotted</option>
                   <option value="1/16">1/16</option>
                 </select>
-                <label style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>FB ({Math.round(track.fx.delay.feedback * 100)}%)</span>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  <span className="mono" style={{ fontSize: 11, color: 'var(--text-secondary)' }}>Feedback ({Math.round(track.fx.delay.feedback * 100)}%)</span>
                   <input
                     type="range"
                     min={0}
@@ -430,11 +431,11 @@ export function DawInspector() {
                         fx.delay.feedback = Number(e.target.value);
                       })
                     }
-                    style={{ width: 76 }}
+                    style={{ width: '100%' }}
                   />
                 </label>
-                <label style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>Mix ({Math.round(track.fx.delay.mix * 100)}%)</span>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  <span className="mono" style={{ fontSize: 11, color: 'var(--text-secondary)' }}>Mix ({Math.round(track.fx.delay.mix * 100)}%)</span>
                   <input
                     type="range"
                     min={0}
@@ -449,14 +450,14 @@ export function DawInspector() {
                         fx.delay.mix = Number(e.target.value);
                       })
                     }
-                    style={{ width: 76 }}
+                    style={{ width: '100%' }}
                   />
                 </label>
               </div>
             </div>
 
             {/* Reverb */}
-            <div style={{ background: 'var(--bg-2)', padding: 8, borderRadius: 6 }}>
+            <div style={{ background: 'var(--bg-2)', padding: 8, borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-subtle)' }}>
               <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
                 <input
                   type="checkbox"
@@ -470,9 +471,9 @@ export function DawInspector() {
                 />
                 <span>Reverb</span>
               </label>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 3, marginTop: 4 }}>
-                <label style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>Decay ({track.fx.reverb.decaySec.toFixed(1)}s)</span>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 5, marginTop: 6 }}>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  <span className="mono" style={{ fontSize: 11, color: 'var(--text-secondary)' }}>Decay ({track.fx.reverb.decaySec.toFixed(1)}s)</span>
                   <input
                     type="range"
                     min={0.2}
@@ -487,11 +488,11 @@ export function DawInspector() {
                         fx.reverb.decaySec = Number(e.target.value);
                       })
                     }
-                    style={{ width: 76 }}
+                    style={{ width: '100%' }}
                   />
                 </label>
-                <label style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>Pre ({Math.round(track.fx.reverb.preDelaySec * 1000)}ms)</span>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  <span className="mono" style={{ fontSize: 11, color: 'var(--text-secondary)' }}>Pre-delay ({Math.round(track.fx.reverb.preDelaySec * 1000)}ms)</span>
                   <input
                     type="range"
                     min={0}
@@ -506,11 +507,11 @@ export function DawInspector() {
                         fx.reverb.preDelaySec = Number(e.target.value);
                       })
                     }
-                    style={{ width: 76 }}
+                    style={{ width: '100%' }}
                   />
                 </label>
-                <label style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>Mix ({Math.round(track.fx.reverb.mix * 100)}%)</span>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  <span className="mono" style={{ fontSize: 11, color: 'var(--text-secondary)' }}>Mix ({Math.round(track.fx.reverb.mix * 100)}%)</span>
                   <input
                     type="range"
                     min={0}
@@ -525,7 +526,7 @@ export function DawInspector() {
                         fx.reverb.mix = Number(e.target.value);
                       })
                     }
-                    style={{ width: 76 }}
+                    style={{ width: '100%' }}
                   />
                 </label>
               </div>
@@ -539,14 +540,14 @@ export function DawInspector() {
         data-testid="daw-master-panel"
         className="studio-card"
         style={{
-          padding: 14,
+          padding: 12,
           display: 'flex',
           flexDirection: 'column',
           gap: 10,
           fontSize: 12,
         }}
       >
-        <strong style={{ color: 'var(--accent-daw)' }}>Master Output</strong>
+        <strong style={{ color: 'var(--text-primary)', fontSize: 13 }}>Master Output</strong>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <span>Master Volume ({project.daw.masterGainDb.toFixed(1)} dB)</span>
           <input

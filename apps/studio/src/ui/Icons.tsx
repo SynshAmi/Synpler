@@ -5,18 +5,18 @@ interface IconProps {
   style?: CSSProperties;
 }
 
-export function SynplerLogoMark({ size = 30 }: { size?: number }) {
+export function SynplerLogoMark({ size = 28 }: { size?: number }) {
   return (
     <span
       style={{
         width: size,
         height: size,
-        borderRadius: Math.round(size * 0.28),
-        background: 'linear-gradient(135deg, #ff6a45 0%, #ff4726 100%)',
+        borderRadius: Math.max(6, Math.round(size * 0.25)),
+        background: '#ff5634',
         display: 'inline-flex',
         alignItems: 'center',
         justifyContent: 'center',
-        boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.32), 0 4px 12px rgba(255,86,52,0.32)',
+        boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.22)',
         flexShrink: 0,
       }}
       aria-hidden="true"

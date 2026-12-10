@@ -3,7 +3,6 @@ import { shouldIgnoreStudioShortcut } from '../../app/shortcuts.js';
 import { onSamplerSoundingChange } from '../../audio/engine/sampler-engine.js';
 import { setSamplerSourceAction } from '../../state/actions/lab.js';
 import { setTrackSamplerSourceAction } from '../../state/actions/project.js';
-import { setSamplerPlaybackModeAction } from '../../state/actions/sampler.js';
 import { PAD_BANKS, type PadId, type Track } from '../../state/schema.js';
 import { useStudioStore } from '../../state/store.js';
 import { PadEditorPanel } from './PadEditorPanel.js';
@@ -48,7 +47,6 @@ export function SamplerView({ trackContext }: SamplerViewProps = {}) {
     : project.sampler.sourceAssetId;
   const sourceAsset = resolvedSourceId ? project.assets[resolvedSourceId] : undefined;
   const slices = sourceAsset ? project.sampler.slicesByAsset[sourceAsset.id] ?? [] : [];
-  const playbackMode = project.sampler.playbackMode ?? 'poly';
 
   // Keep Sampler source state aligned to selected Sampler Track when switching tracks
   useEffect(() => {
@@ -143,72 +141,10 @@ export function SamplerView({ trackContext }: SamplerViewProps = {}) {
       />
 
       <div
-        data-testid="sampler-playback-mode-bar"
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: 10,
-          padding: '8px 14px',
-          borderRadius: 'var(--radius-md)',
-          background: 'var(--bg-1)',
-          border: '1px solid var(--border-subtle)',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span style={{ fontSize: 12, fontWeight: 600 }}>Pad Playback Mode</span>
-          <div
-            role="group"
-            aria-label="Sampler Playback Mode"
-            style={{ display: 'inline-flex', gap: 4 }}
-          >
-            <button
-              type="button"
-              data-testid="sampler-mode-poly-btn"
-              aria-pressed={playbackMode === 'poly'}
-              onClick={() => setSamplerPlaybackModeAction('poly')}
-              style={{
-                fontSize: 12,
-                padding: '4px 10px',
-                borderColor:
-                  playbackMode === 'poly' ? 'var(--accent-sampler)' : 'var(--border-subtle)',
-                background: playbackMode === 'poly' ? 'rgba(245, 165, 36, 0.16)' : undefined,
-                fontWeight: playbackMode === 'poly' ? 600 : 400,
-              }}
-            >
-              Polyphonic
-            </button>
-            <button
-              type="button"
-              data-testid="sampler-mode-mono-btn"
-              aria-pressed={playbackMode === 'mono'}
-              onClick={() => setSamplerPlaybackModeAction('mono')}
-              style={{
-                fontSize: 12,
-                padding: '4px 10px',
-                borderColor:
-                  playbackMode === 'mono' ? 'var(--accent-sampler)' : 'var(--border-subtle)',
-                background: playbackMode === 'mono' ? 'rgba(245, 165, 36, 0.16)' : undefined,
-                fontWeight: playbackMode === 'mono' ? 600 : 400,
-              }}
-            >
-              Monophonic
-            </button>
-          </div>
-        </div>
-        <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-          {playbackMode === 'mono'
-            ? 'Triggering a pad immediately stops any currently playing pad.'
-            : 'Multiple pads can ring out and overlap at once.'}
-        </span>
-      </div>
-
-      <div
         style={{
           display: 'grid',
           gridTemplateColumns: 'minmax(340px, 1fr) minmax(360px, 1.15fr)',
-          gap: 14,
+          gap: 12,
           alignItems: 'start',
         }}
       >

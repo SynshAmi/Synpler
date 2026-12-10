@@ -86,22 +86,23 @@ export function BottomEditorDock() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <span
             className="status-dot"
-            style={{ background: track.color, boxShadow: `0 0 8px ${track.color}` }}
+            style={{ width: 7, height: 7, background: track.color }}
           />
           <span
             className="badge-chip"
             style={{
-              fontSize: 10,
+              fontSize: 10.5,
+              borderRadius: 'var(--radius-sm)',
               color: badge.color,
-              borderColor: `color-mix(in srgb, ${badge.color} 45%, transparent)`,
-              background: `color-mix(in srgb, ${badge.color} 14%, transparent)`,
+              borderColor: 'var(--border-subtle)',
+              background: 'var(--bg-0)',
             }}
           >
             {badge.label}
           </span>
           <strong
             data-testid="bottom-dock-track-name"
-            style={{ fontFamily: 'var(--font-display)', fontSize: 13.5 }}
+            style={{ fontFamily: 'var(--font-display)', fontSize: 13.5, fontWeight: 600 }}
           >
             {track.name}
           </strong>
@@ -109,11 +110,11 @@ export function BottomEditorDock() {
           <div
             style={{
               display: 'inline-flex',
-              gap: 3,
+              gap: 2,
               padding: 3,
               background: 'var(--bg-0)',
               border: '1px solid var(--border-subtle)',
-              borderRadius: 'var(--radius-pill)',
+              borderRadius: 'var(--radius-md)',
               marginLeft: 6,
             }}
           >

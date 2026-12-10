@@ -359,45 +359,30 @@ function Popup() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
           <span
             style={{
-              width: 28,
-              height: 28,
-              borderRadius: 8,
-              background: 'linear-gradient(135deg, #ff6a45 0%, #ff4726 100%)',
+              width: 26,
+              height: 26,
+              borderRadius: 7,
+              background: '#ff5634',
               display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',
-              boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.32), 0 4px 12px rgba(255,86,52,0.3)',
+              boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.22)',
             }}
           >
-            <svg width="17" height="17" viewBox="0 0 20 20" fill="none">
+            <svg width="15" height="15" viewBox="0 0 20 20" fill="none">
               <rect x="2" y="7" width="2.6" height="6" rx="1.3" fill="#fff" opacity="0.9" />
               <rect x="6.5" y="3" width="2.6" height="14" rx="1.3" fill="#fff" />
               <rect x="11" y="5.5" width="2.6" height="9" rx="1.3" fill="#fff" opacity="0.95" />
               <rect x="15.5" y="2" width="2.6" height="16" rx="1.3" fill="#fff" />
             </svg>
           </span>
-          <strong style={{ fontSize: 15, letterSpacing: 0.4, fontWeight: 700 }}>SYNPLER</strong>
+          <strong style={{ fontSize: 14.5, letterSpacing: 0.2, fontWeight: 600 }}>Synpler</strong>
         </div>
 
         <span
           style={{
             fontSize: 11,
-            fontWeight: 600,
-            padding: '3px 9px',
-            borderRadius: 9999,
-            background:
-              uiState.phase === 'recording'
-                ? 'rgba(239,68,68,0.16)'
-                : uiState.phase === 'countdown'
-                  ? 'rgba(245,158,11,0.16)'
-                  : 'rgba(255,255,255,0.06)',
-            border: `1px solid ${
-              uiState.phase === 'recording'
-                ? 'rgba(239,68,68,0.45)'
-                : uiState.phase === 'countdown'
-                  ? 'rgba(245,158,11,0.45)'
-                  : 'rgba(255,255,255,0.1)'
-            }`,
+            fontWeight: 500,
             color:
               uiState.phase === 'recording'
                 ? '#fca5a5'
@@ -414,7 +399,7 @@ function Popup() {
                 ? choosingStudio
                   ? 'Choose Project'
                   : 'Captured'
-                : 'Tab Recorder'}
+                : 'Tab capture'}
         </span>
       </div>
 
@@ -468,7 +453,7 @@ function Popup() {
                 {activeTitle}
               </div>
               <div style={{ fontSize: 11, color: '#64748b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {activeHost}
+                {tabInfo.url?.startsWith('chrome-extension://') ? 'Browser extension page' : activeHost}
               </div>
             </div>
           </div>
@@ -478,10 +463,10 @@ function Popup() {
               style={{
                 fontSize: 12,
                 color: '#fbbf24',
-                background: 'rgba(245,158,11,0.12)',
-                border: '1px solid rgba(245,158,11,0.35)',
+                background: 'rgba(245,158,11,0.1)',
+                border: '1px solid rgba(245,158,11,0.3)',
                 padding: '10px 12px',
-                borderRadius: 10,
+                borderRadius: 8,
                 lineHeight: 1.45,
               }}
             >
@@ -494,10 +479,10 @@ function Popup() {
               onClick={handleRecordClick}
               style={{
                 width: '100%',
-                padding: '14px 16px',
-                borderRadius: 14,
-                border: '1px solid rgba(255,140,115,0.5)',
-                background: 'linear-gradient(135deg, #ff6947 0%, #ff4726 100%)',
+                padding: '13px 16px',
+                borderRadius: 10,
+                border: '1px solid rgba(255,255,255,0.16)',
+                background: '#ff5634',
                 color: '#ffffff',
                 cursor: 'pointer',
                 display: 'flex',
@@ -505,17 +490,16 @@ function Popup() {
                 justifyContent: 'center',
                 gap: 10,
                 fontSize: 14,
-                fontWeight: 700,
-                boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.28), 0 8px 20px rgba(255,86,52,0.32)',
+                fontWeight: 600,
+                boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.2)',
               }}
             >
               <span
                 style={{
-                  width: 12,
-                  height: 12,
+                  width: 10,
+                  height: 10,
                   borderRadius: '50%',
                   background: '#ffffff',
-                  boxShadow: '0 0 8px rgba(255,255,255,0.7)',
                 }}
               />
               <span>Record Tab Audio</span>
@@ -775,14 +759,14 @@ function Popup() {
                 data-testid="popup-preview-play-btn"
                 onClick={() => void togglePreviewPlay()}
                 style={{
-                  padding: '6px 14px',
-                  borderRadius: 9999,
-                  border: '1px solid rgba(45,212,255,0.5)',
-                  background: previewPlaying ? 'rgba(255,86,52,0.18)' : 'rgba(45,212,255,0.15)',
-                  color: previewPlaying ? '#ffb4a4' : '#7ee7ff',
+                  padding: '6px 12px',
+                  borderRadius: 8,
+                  border: '1px solid rgba(255,255,255,0.14)',
+                  background: previewPlaying ? 'rgba(255,86,52,0.18)' : '#252832',
+                  color: '#f1f5f9',
                   cursor: 'pointer',
                   fontSize: 12,
-                  fontWeight: 700,
+                  fontWeight: 600,
                 }}
               >
                 {previewPlaying ? 'Pause' : 'Preview Play'}
@@ -797,10 +781,10 @@ function Popup() {
                       fontSize: 11,
                       fontWeight: 600,
                       padding: '3px 8px',
-                      borderRadius: 9999,
-                      background: 'rgba(45,212,255,0.14)',
-                      color: '#7ee7ff',
-                      border: '1px solid rgba(45,212,255,0.35)',
+                      borderRadius: 6,
+                      background: '#10131a',
+                      color: '#cbd5e1',
+                      border: '1px solid rgba(255,255,255,0.1)',
                     }}
                   >
                     {result.bpm.toFixed(1)} BPM
@@ -813,10 +797,10 @@ function Popup() {
                       fontSize: 11,
                       fontWeight: 600,
                       padding: '3px 8px',
-                      borderRadius: 9999,
-                      background: 'rgba(183,109,255,0.16)',
-                      color: '#ddb7ff',
-                      border: '1px solid rgba(183,109,255,0.35)',
+                      borderRadius: 6,
+                      background: '#10131a',
+                      color: '#cbd5e1',
+                      border: '1px solid rgba(255,255,255,0.1)',
                     }}
                   >
                     {result.key} {result.scale ?? ''}
@@ -849,14 +833,14 @@ function Popup() {
                 }, 150);
               }}
               style={{
-                padding: '11px 10px',
-                borderRadius: 11,
-                border: '1px solid rgba(45,212,255,0.45)',
-                background: '#191b23',
-                color: '#7ee7ff',
+                padding: '10px 10px',
+                borderRadius: 8,
+                border: '1px solid rgba(255,255,255,0.14)',
+                background: '#252832',
+                color: '#f1f5f9',
                 cursor: 'pointer',
                 fontSize: 12.5,
-                fontWeight: 700,
+                fontWeight: 600,
               }}
             >
               Open in Editor
@@ -867,14 +851,14 @@ function Popup() {
               data-testid="popup-open-studio-btn"
               onClick={() => void openStudioPicker()}
               style={{
-                padding: '11px 10px',
-                borderRadius: 11,
-                border: '1px solid rgba(255,140,115,0.5)',
-                background: 'linear-gradient(135deg, #ff6947 0%, #ff4726 100%)',
+                padding: '10px 10px',
+                borderRadius: 8,
+                border: '1px solid rgba(255,255,255,0.16)',
+                background: '#ff5634',
                 color: '#ffffff',
                 cursor: 'pointer',
                 fontSize: 12.5,
-                fontWeight: 700,
+                fontWeight: 600,
               }}
             >
               Open in Studio

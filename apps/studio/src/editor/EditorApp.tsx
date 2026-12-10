@@ -546,70 +546,74 @@ export function EditorApp() {
       }}
     >
       {/* Top Bar */}
-      <header className="topbar" style={{ justifyContent: 'space-between' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <SynplerLogoMark size={28} />
-          <strong style={{ fontFamily: 'var(--font-display)', fontSize: 15 }}>SYNPLER EDITOR</strong>
-          {state && (
-            <span className="badge-chip" style={{ color: '#7ee7ff', borderColor: 'rgba(45,212,255,0.35)' }}>
-              {state.title}
-            </span>
-          )}
-        </div>
+      <header className="topbar">
+        <div className="topbar-row">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <SynplerLogoMark size={26} />
+            <strong style={{ fontFamily: 'var(--font-display)', fontSize: 14.5, fontWeight: 600 }}>
+              Synpler Editor
+            </strong>
+            {state && (
+              <span className="badge-chip" style={{ color: 'var(--text-secondary)', borderRadius: 'var(--radius-sm)' }}>
+                {state.title}
+              </span>
+            )}
+          </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="audio/*,.wav,.mp3,.flac,.ogg,.m4a"
-            style={{ display: 'none' }}
-            onChange={(e) => {
-              void handleFileLoad(e.target.files?.[0]);
-              e.target.value = '';
-            }}
-          />
-          <button
-            type="button"
-            className="btn-pill btn-compact"
-            onClick={() => fileInputRef.current?.click()}
-          >
-            <UploadIcon size={13} />
-            <span>Load Audio</span>
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="audio/*,.wav,.mp3,.flac,.ogg,.m4a"
+              style={{ display: 'none' }}
+              onChange={(e) => {
+                void handleFileLoad(e.target.files?.[0]);
+                e.target.value = '';
+              }}
+            />
+            <button
+              type="button"
+              className="btn-pill btn-compact"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <UploadIcon size={13} />
+              <span>Load Audio</span>
+            </button>
 
-          {state && (
-            <>
-              <button
-                type="button"
-                className="btn-pill btn-compact"
-                data-testid="editor-export-wav-btn"
-                disabled={exportBusy}
-                onClick={() => void handleExport('wav')}
-              >
-                Export WAV
-              </button>
-              <button
-                type="button"
-                className="btn-pill btn-compact"
-                data-testid="editor-export-mp3-btn"
-                disabled={exportBusy}
-                onClick={() => void handleExport('mp3')}
-              >
-                Export MP3
-              </button>
-              <button
-                type="button"
-                className="btn-pill btn-compact btn-primary"
-                data-testid="editor-open-studio-btn"
-                onClick={() => {
-                  void listProjectSummaries().then((list) => setProjects(list));
-                  setStudioModalOpen(true);
-                }}
-              >
-                Open in Studio →
-              </button>
-            </>
-          )}
+            {state && (
+              <>
+                <button
+                  type="button"
+                  className="btn-pill btn-compact"
+                  data-testid="editor-export-wav-btn"
+                  disabled={exportBusy}
+                  onClick={() => void handleExport('wav')}
+                >
+                  Export WAV
+                </button>
+                <button
+                  type="button"
+                  className="btn-pill btn-compact"
+                  data-testid="editor-export-mp3-btn"
+                  disabled={exportBusy}
+                  onClick={() => void handleExport('mp3')}
+                >
+                  Export MP3
+                </button>
+                <button
+                  type="button"
+                  className="btn-pill btn-compact btn-primary"
+                  data-testid="editor-open-studio-btn"
+                  onClick={() => {
+                    void listProjectSummaries().then((list) => setProjects(list));
+                    setStudioModalOpen(true);
+                  }}
+                >
+                  Open in Studio →
+                </button>
+              </>
+            )}
+          </div>
         </div>
       </header>
 
@@ -674,16 +678,20 @@ export function EditorApp() {
             {/* Metadata & Honest BPM/Key */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <span className="lcd-readout" data-testid="editor-time-display">
+                <span
+                  className="lcd-readout"
+                  data-testid="editor-time-display"
+                  style={{ color: 'var(--text-primary)' }}
+                >
                   {formatTimeMs(posSec)} / {formatTimeMs(buf.duration)}
                 </span>
                 {state.captureMeta?.bpm !== undefined && (
-                  <span className="badge-chip mono" style={{ color: '#7ee7ff' }}>
+                  <span className="badge-chip mono" style={{ borderRadius: 'var(--radius-sm)' }}>
                     {state.captureMeta.bpm.toFixed(1)} BPM
                   </span>
                 )}
                 {state.captureMeta?.key && (
-                  <span className="badge-chip" style={{ color: '#ddb7ff' }}>
+                  <span className="badge-chip" style={{ borderRadius: 'var(--radius-sm)' }}>
                     {state.captureMeta.key} {state.captureMeta.scale ?? ''}
                   </span>
                 )}
